@@ -229,3 +229,16 @@ h1 { color: #ffb347 !important; -webkit-text-stroke: 5px #0f0b0e; paint-order: s
 /* Blende beim Arenawechsel */
 #fade { position: fixed; inset: 0; background: #05070b; opacity: 0; pointer-events: none; z-index: 28; transition: opacity 0.6s ease; }
 #fade.on { opacity: 1; transition: none; }
+
+/* ===== Eigenes HUD ===== */
+#mobileControls button, #mobileControls .joy-base, #mobileControls .aim-base { pointer-events: auto; }
+.joy-zone { position: absolute; top: 0; bottom: 0; width: 50%; pointer-events: none; touch-action: none; }
+#mobileControls.float .joy-zone { pointer-events: auto; }
+#mobileControls.float .joy-base, #mobileControls.float .aim-base { pointer-events: none; opacity: 0.45; }
+#mobileControls.float .joy-base.live, #mobileControls.float .aim-base.live { opacity: 1; }
+#hud.touch #hudTop, #hud.touch #trainToolbar { z-index: 32; }
+#hud:not(.touch) #btnHudLayout { display: none; }
+#hudEditBar { top: 22%; z-index: 33; width: max-content; max-width: calc(100vw - 24px); }
+#mobileControls.editing .joy-zone { pointer-events: none; }
+#mobileControls.editing button, #mobileControls.editing .joy-base, #mobileControls.editing .aim-base {
+  pointer-events: auto; opacity: 1; outline: 2px dashed #ffd45a; outline-offset: 3px; cursor: grab; }
