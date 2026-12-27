@@ -42,7 +42,7 @@ export const MASTERIES = [
 ];
 
 export const QUIRKS = [
-  'Resonanz-Kipp-Punkt: Rücklaufende Konstrukte erstarren kurz steinhart (+Kipp-Schaden).',
+  'Resonanz-Kipp-Punkt: Konstrukte erstarren beim Aufprall steinhart (+Kipp-Schaden).',
   'Überdruck-Ventil: +12% Reichweite und stärkerer Rückstoß.',
   'Sollbruch-Fokus: Erhöhter Sprödbruch-Schaden gegen Panzerung.',
   'Rückfluss-Echo: Zurückgezogene Konstrukte regenerieren mehr Vorrat.',

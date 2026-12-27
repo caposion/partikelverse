@@ -1,113 +1,95 @@
-import { clearGroup, playerGroup, poolRingMat, aimArrow } from './arena3d.js';
+import { buildSwarm } from './swarm.js';
+import { release, playerGroup, footRingMat, aimArrow } from './arena3d.js';
 import { state } from '../state.js';
+
+import { toon, outline, ball, lathe, limb, roundBox } from './comicStyle.js';
+import { buildHeroMesh } from './heroMesh.js';
+import { dressEnemy } from './enemySkins.js';
+
 
 const THREE = window.THREE;
 
 export function buildCharacterMesh(evalDef, isEnemy = false, enemyType = 'breaker') {
+  if (!isEnemy) return buildHeroMesh(evalDef);
   const g = new THREE.Group();
   const primary = evalDef.colorHex;
   const accent = evalDef.accentHex;
-  const armorMat = new THREE.MeshStandardMaterial({ color: evalDef.armorColor || 0x1e293b, roughness: 0.48, metalness: 0.45 });
+  const armorMat = toon({ color: evalDef.armorColor || 0x1f2937 });
   const glowMat = new THREE.MeshBasicMaterial({ color: primary });
-  const accentMat = new THREE.MeshBasicMaterial({ color: accent });
 
-  const scale = isEnemy ? (enemyType === 'boss' ? 1.38 : enemyType === 'breaker' ? 1.15 : 1.0) : 1.0;
-  const bulk = !isEnemy && evalDef.raw ? (0.88 + ((evalDef.raw.mass ?? 55) / 100) * 0.28) : 1.0;
-  g.scale.setScalar(scale);
+  g.scale.setScalar(enemyType === 'boss' ? 1.38 : enemyType === 'breaker' ? 1.15 : 1.0);
+  const bulk = 1.0;
 
-  const legGeo = new THREE.CylinderGeometry(0.16 * bulk, 0.14 * bulk, 0.85, 8);
-  const legL = new THREE.Mesh(legGeo, armorMat); legL.position.set(-0.22 * bulk, 0.44, 0); legL.castShadow = true; g.add(legL);
-  const legR = new THREE.Mesh(legGeo, armorMat); legR.position.set(0.22 * bulk, 0.44, 0); legR.castShadow = true; g.add(legR);
+  const skin = armorMat, pants = armorMat, sleeves = skin;
+  const leather = toon({ color: 0x26222a });
+  const part = (parent, geo, mat, x = 0, y = 0, z = 0, t = 0.035) => {
+    const m = new THREE.Mesh(geo, mat);
+    m.position.set(x, y, z); m.castShadow = true;
+    parent.add(t ? outline(m, t) : m);
+    return m;
+  };
 
+  // Beine: Drehpunkt an der Hüfte, mit Knie, Wade und Stiefel
   const bootMat = new THREE.MeshBasicMaterial({ color: primary, transparent: true, opacity: 0.28 });
-  const bootL = new THREE.Mesh(new THREE.CylinderGeometry(0.175 * bulk, 0.165 * bulk, 0.42, 8), bootMat); bootL.position.set(0, -0.18, 0); legL.add(bootL);
-  const bootR = new THREE.Mesh(new THREE.CylinderGeometry(0.175 * bulk, 0.165 * bulk, 0.42, 8), bootMat); bootR.position.set(0, -0.18, 0); legR.add(bootR);
-
-  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.86 * bulk, 0.92, 0.52 * bulk), armorMat); torso.position.set(0, 1.30, 0); torso.castShadow = true; g.add(torso);
-  const shL = new THREE.Mesh(new THREE.BoxGeometry(0.32 * bulk, 0.28, 0.46), armorMat); shL.position.set(-0.56 * bulk, 1.66, 0); shL.castShadow = true; g.add(shL);
-  const shR = new THREE.Mesh(new THREE.BoxGeometry(0.32 * bulk, 0.28, 0.46), armorMat); shR.position.set(0.56 * bulk, 1.66, 0); shR.castShadow = true; g.add(shR);
-
-  const head = new THREE.Mesh(new THREE.OctahedronGeometry(0.34, 1), new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.35, metalness: 0.55 }));
-  head.position.set(0, 2.08, 0); head.castShadow = true; g.add(head);
-  const visor = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.11, 0.16), glowMat); visor.position.set(0, 2.1, 0.27); g.add(visor);
-
-  const armL = new THREE.Group(); armL.position.set(-0.6 * bulk, 1.56, 0);
-  const armLM = new THREE.Mesh(new THREE.CylinderGeometry(0.13 * bulk, 0.11 * bulk, 0.72, 7), armorMat);
-  armLM.position.set(0, -0.32, 0.12); armLM.rotation.x = -0.35; armLM.castShadow = true; armL.add(armLM); g.add(armL);
-
-  const armR = new THREE.Group(); armR.position.set(0.6 * bulk, 1.56, 0);
-  const armRM = new THREE.Mesh(new THREE.CylinderGeometry(0.13 * bulk, 0.11 * bulk, 0.72, 7), armorMat);
-  armRM.position.set(0, -0.32, 0.18); armRM.rotation.x = -0.55; armRM.castShadow = true; armR.add(armRM); g.add(armR);
-
-  // Dynamic 3D Skin Markings Container
-  const marksGroup = new THREE.Group();
-  g.add(marksGroup);
-
-  function applyMarkVisuals(marksObj) {
-    clearGroup(marksGroup);
-    if (!marksObj) return;
-    if (marksObj.chest === 'ring' || marksObj.chest === 'wabe') {
-      const cr = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.04, 8, 22), glowMat);
-      cr.position.set(0, 1.32, 0.29 * bulk);
-      marksGroup.add(cr);
-    }
-    if (marksObj.arms === 'spiral') {
-      for (let i = 0; i < 3; i++) {
-        const sr = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.028, 6, 16), accentMat);
-        sr.position.set(0.6 * bulk, 1.38 - i * 0.14, 0.18 + i * 0.06);
-        sr.rotation.x = 1.1;
-        marksGroup.add(sr);
-      }
-    } else if (marksObj.arms === 'riss' || marksObj.arms === 'lichtenberg') {
-      const sc = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.48, 0.18), accentMat);
-      sc.position.set(-0.62 * bulk, 1.24, 0.16);
-      sc.rotation.z = 0.22;
-      marksGroup.add(sc);
-    }
-    if (marksObj.legs === 'leit') {
-      const s1 = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.52, 0.06), glowMat); s1.position.set(-0.22 * bulk, 0.42, 0.16 * bulk); marksGroup.add(s1);
-      const s2 = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.52, 0.06), glowMat); s2.position.set(0.22 * bulk, 0.42, 0.16 * bulk); marksGroup.add(s2);
-    }
+  function makeLeg(side) {
+    const leg = new THREE.Group(); leg.position.set(side * 0.19 * bulk, 1.02, 0); g.add(leg);
+    part(leg, limb(0.46, 0.165 * bulk, 0.16 * bulk, 0.11 * bulk), pants);
+    part(leg, limb(0.42, 0.12 * bulk, 0.13 * bulk, 0.085 * bulk), pants, 0, -0.46, 0.01);
+    part(leg, ball(0.09, 1.05, 1.1, 0.8), leather, 0, -0.46, 0.09 * bulk, 0.025);
+    part(leg, lathe([[0.13, -0.19], [0.125, -0.05], [0.14, 0.12], [0.115, 0.13]]), leather, 0, -0.8, 0.01);
+    part(leg, ball(0.13, 0.95, 0.65, 1.55), leather, 0, -0.95, 0.07);
+    part(leg, lathe([[0.15, -0.2], [0.145, 0.1]]), bootMat, 0, -0.8, 0.01, 0);
+    return leg;
   }
-  if (!isEnemy && evalDef.runMarks) applyMarkVisuals(evalDef.runMarks);
+  const legL = makeLeg(-1), legR = makeLeg(1);
+
+  // Rumpf: schmale Taille, breite Brust, abfallende Schultern
+  const torso = part(g, lathe([[0, -0.42], [0.25, -0.38], [0.265, -0.27], [0.23, -0.1], [0.3, 0.1], [0.38, 0.27], [0.36, 0.38], [0.22, 0.47], [0.11, 0.54], [0, 0.56]], 0.64), armorMat, 0, 1.38, 0, 0.045);
+  torso.scale.set(bulk, 1, bulk);
+  [-1, 1].forEach(s => part(torso, ball(0.17, 1.05, 0.75, 0.5), armorMat, s * 0.14, 0.22, 0.18, 0.02));
+  part(g, lathe([[0.1, -0.1], [0.095, 0.12]]), skin, 0, 1.95, 0, 0.02);
+
+  // Kopf
+  const head = part(g, ball(0.24, 0.92, 1.08, 0.98), toon({ color: 0x4a4650 }), 0, 2.21, 0.01);
+  const visor = part(g, new THREE.TorusGeometry(0.205, 0.04, 10, 24, Math.PI * 0.8), glowMat, 0, 2.23, 0.035, 0);
+  visor.rotation.set(Math.PI / 2, 0, Math.PI * 0.1);
+  part(head, ball(0.2, 1.05, 0.55, 1.15), armorMat, 0, 0.16, -0.03);
+
+  // Arme: Schulter, Bizeps, angewinkelter Unterarm, Hand
+  function makeArm(side, bend) {
+    const arm = new THREE.Group(); arm.position.set(side * 0.43 * bulk, 1.72, 0); g.add(arm);
+    part(arm, ball(0.155 * bulk, 1, 0.95, 0.95), sleeves);
+    const upper = part(arm, limb(0.38, 0.12 * bulk, 0.135 * bulk, 0.082 * bulk), sleeves, 0, 0, 0);
+    upper.rotation.set(bend * 0.25, 0, side * 0.2);
+    const elbow = new THREE.Group(); elbow.position.set(side * 0.075, -0.37, bend * -0.08); elbow.rotation.x = -bend; arm.add(elbow);
+    part(elbow, limb(0.34, 0.092 * bulk, 0.105 * bulk, 0.065 * bulk), sleeves);
+    part(elbow, lathe([[0.078, -0.14], [0.11, 0.08]]), leather, 0, -0.2, 0, 0.02);
+    part(elbow, ball(0.092, 0.9, 1.15, 1), leather, 0, -0.41, 0.01, 0.025);
+    return arm;
+  }
+  const armL = makeArm(-1, 0.55), armR = makeArm(1, 0.85);
+
+  dressEnemy(enemyType, { g, legL, legR, armL, armR, head }, primary, accent);
 
   // Weapon Group on Right Arm
   const weaponGroup = new THREE.Group();
-  weaponGroup.position.set(0, -0.58, 0.45);
+  weaponGroup.position.set(0.08, -0.66, 0.28);
   armR.add(weaponGroup);
 
-  let weaponMesh;
-  if (!isEnemy) {
-    const wk = evalDef.weaponKind;
-    if (wk === 'drill') {
-      weaponMesh = new THREE.Mesh(new THREE.ConeGeometry(0.28, 1.32, 6), new THREE.MeshStandardMaterial({ color: primary, metalness: 0.9, roughness: 0.2 }));
-      weaponMesh.rotation.x = Math.PI / 2; weaponMesh.position.z = 0.48;
-    } else if (wk === 'prism') {
-      weaponMesh = new THREE.Mesh(new THREE.OctahedronGeometry(0.28, 0), new THREE.MeshBasicMaterial({ color: primary }));
-      weaponMesh.position.z = 0.35;
-    } else if (wk === 'lance') {
-      weaponMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.22, 1.15, 8), new THREE.MeshBasicMaterial({ color: accent, transparent: true, opacity: 0.88 }));
-      weaponMesh.rotation.x = Math.PI / 2; weaponMesh.position.z = 0.40;
-    } else {
-      weaponMesh = new THREE.Mesh(new THREE.ConeGeometry(0.23, 1.32, 4), new THREE.MeshBasicMaterial({ color: primary }));
-      weaponMesh.rotation.x = Math.PI / 2; weaponMesh.position.z = 0.45;
-    }
-    weaponGroup.add(weaponMesh);
-  } else {
-    weaponMesh = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.48, 0.85), new THREE.MeshStandardMaterial({ color: primary, emissive: primary, emissiveIntensity: 0.45 }));
-    weaponMesh.position.z = 0.45;
-    weaponGroup.add(weaponMesh);
-  }
+  const weaponMesh = new THREE.Mesh(roundBox(0.38, 0.34, 0.62, 0.15), toon({ color: primary, emissive: primary, emissiveIntensity: 0.3 }));
+  outline(weaponMesh, 0.05);
+  weaponMesh.position.z = 0.45;
+  weaponGroup.add(weaponMesh);
 
   const shieldMesh = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.95, 0.95, 1.2, 12, 1, true, -Math.PI * 0.38, Math.PI * 0.76),
+    new THREE.CylinderGeometry(0.95, 0.95, 1.2, 40, 1, true, -Math.PI * 0.38, Math.PI * 0.76),
     new THREE.MeshBasicMaterial({ color: primary, transparent: true, opacity: 0.0, side: THREE.DoubleSide })
   );
   shieldMesh.position.set(0, 1.2, 0.22);
   g.add(shieldMesh);
 
   const symbioseAura = new THREE.Mesh(
-    new THREE.TorusGeometry(0.92, 0.045, 8, 28),
+    new THREE.TorusGeometry(0.92, 0.045, 12, 64),
     new THREE.MeshBasicMaterial({ color: primary, transparent: true, opacity: 0.0 })
   );
   symbioseAura.rotation.x = Math.PI / 2;
@@ -115,16 +97,18 @@ export function buildCharacterMesh(evalDef, isEnemy = false, enemyType = 'breake
   g.add(symbioseAura);
 
   return {
-    group: g, legL, legR, armL, armR, weaponGroup, weaponMesh,
-    bootMat, shieldMesh, symbioseAura, torsoMat: armorMat, applyMarkVisuals
+    skinTitle: '', group: g, legL, legR, armL, armR, weaponGroup, weaponMesh,
+    bootMat, shieldMesh, symbioseAura, torsoMat: armorMat, applyMarkVisuals: () => {}
   };
 }
 
 export function loadPlayerModel(evalDef) {
   const { player } = state;
-  if (player.model) playerGroup.remove(player.model.group);
+  if (player.model) { release(player.model.group); playerGroup.remove(player.model.group); }
   player.model = buildCharacterMesh(evalDef, false);
+  player.model.aura = buildSwarm(evalDef, player.model);
+  player.model.group.add(player.model.aura.group);
   playerGroup.add(player.model.group);
-  poolRingMat.color.setHex(evalDef.colorHex);
+  footRingMat.color.setHex(evalDef.colorHex);
   aimArrow.material.color.setHex(evalDef.colorHex);
 }

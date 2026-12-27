@@ -1,5 +1,6 @@
 import { state } from '../state.js';
 import { STAGE_NAMES } from '../data/universeData.js';
+import { praegungChoices } from './memory.js';
 import { sfx, showStageBanner, updateHud } from '../ui/hud.js';
 
 export function updateWeaponVisual() {
@@ -26,16 +27,19 @@ export function syncStageVisuals() {
   if (!player.model) return;
   const st = player.stage;
   player.model.weaponGroup.visible = st >= 2;
-  player.model.weaponGroup.scale.setScalar(st === 4 ? 1.18 : st === 3 ? 1.06 : 0.92);
+  player.model.weaponGroup.scale.setScalar(st === 4 ? 1.08 : st === 3 ? 1.0 : 0.92);
   player.model.symbioseAura.material.opacity = st === 4 ? 0.65 : 0.0;
 
-  const locked = st < 2;
+  const locked = st < 3; // Konstrukt ab Prägung, Arm-Fähigkeit ab Formung
+  const symBtn = document.getElementById('mobSymBtn'), symAct = document.getElementById('actSym');
+  symBtn.style.display = st >= 4 ? '' : 'none'; symAct.style.display = st >= 4 ? '' : 'none';
   document.getElementById('actRmb').classList.toggle('locked', locked);
-  document.getElementById('actRec').classList.toggle('locked', locked);
+  document.getElementById('actRec').classList.remove('locked');
   document.getElementById('lockRmb').classList.toggle('hidden', !locked);
-  document.getElementById('lockRec').classList.toggle('hidden', !locked);
+  document.getElementById('lockRec').classList.add('hidden'); // lose Partikel kann man immer rufen
   document.getElementById('mobRmbBtn').classList.toggle('locked', locked);
-  document.getElementById('mobRecBtn').classList.toggle('locked', locked);
+  document.getElementById('mobRecBtn').classList.remove('locked');
+  document.getElementById('mobArmBtn').classList.toggle('locked', st < 2);
 
   const baseDelay = st === 1 ? 0.45 : st === 2 ? 0.20 : st === 3 ? 0.12 : 0.0;
   const totalDelay = Math.max(0, baseDelay + player.mods.stanceDelayAdd);
@@ -65,7 +69,7 @@ export function setPlayerStage(newStage, announce = true, spawnBurstFn = null) {
 export function addResonanz(amt, onStage3Training, spawnBurstFn) {
   const { player } = state;
   if (player.stage >= 4) return;
-  player.resXp += amt;
+  player.resXp += state.gameMode === 'run' ? amt * 0.3 : amt;
   if (player.resXp >= 100) {
     player.resXp = 0;
     if (player.stage === 1) setPlayerStage(2, true, spawnBurstFn);
@@ -86,38 +90,7 @@ export function openPragungModal(fromTraining = false, onWaveAdvance = null) {
     ? 'Stufe 4: Symbiose · Letzte Abstimmung vor dem Boss'
     : 'Stufe 3: Prägung · Partikel-Gedächtnis & Tätowierer';
 
-  const st = player.stats;
-  const orgChoices = [
-    {
-      title: st.parries >= st.dashes ? 'Kristall-Parade' : 'Leit-Jäger',
-      desc: st.parries >= st.dashes
-        ? '+12% Parade-Rückfluss & +20% Blockbreite im KERN-Modus.'
-        : '-20% Dash-Cooldown & +20 max. HP für hohes Tempo.',
-      apply: () => {
-        if (st.parries >= st.dashes) {
-          player.mods.parryBonus += 12;
-          player.mods.blockMult += 0.2;
-          player.mods.badges.push('Kristall-Parade');
-        } else {
-          player.mods.dashCdMult *= 0.8;
-          player.maxHp += 20;
-          player.hp = Math.min(player.maxHp, player.hp + 30);
-          player.mods.badges.push('Leit-Jäger');
-        }
-      }
-    },
-    {
-      title: st.env >= st.recycles ? 'Umwelt-Katalysator' : 'Rückfluss-Meister',
-      desc: st.env >= st.recycles
-        ? '+20% Schaden & verbesserte Umwelt-Reaktionen.'
-        : '+20% Schaden & -15% Partikelkosten für Konstrukte.',
-      apply: () => {
-        player.mods.damageMult += 0.2;
-        if (st.env < st.recycles) player.mods.costMult *= 0.85;
-        player.mods.badges.push(st.env >= st.recycles ? 'Katalysator' : 'Rückfluss+');
-      }
-    }
-  ];
+  const orgChoices = praegungChoices();
 
   const tattoos = [
     {
@@ -167,6 +140,7 @@ export function openPragungModal(fromTraining = false, onWaveAdvance = null) {
     if (player.model) player.model.applyMarkVisuals(player.runMarks);
     player.hp = Math.min(player.maxHp, player.hp + 35);
     player.pool = player.maxPool;
+    state.chargeStart = 0; state.aimHold = false; state.buffered = null;
     syncStageVisuals();
     sfx.parry();
     document.getElementById('upgradeOverlay').classList.add('hidden');
@@ -180,6 +154,7 @@ export function openPragungModal(fromTraining = false, onWaveAdvance = null) {
     <button data-org="${i}" class="text-left rounded-xl p-3 bg-slate-900/90 border border-emerald-500/40 hover:border-emerald-300 transition">
       <div class="text-sm font-black text-white">${o.title}</div>
       <div class="text-[11px] text-slate-300 mt-0.5">${o.desc}</div>
+      <div class="text-[10px] font-bold text-emerald-300 mt-1">${o.why}</div>
     </button>
   `).join('');
   og.querySelectorAll('[data-org]').forEach(b => { b.onclick = () => finishPick(orgChoices[Number(b.dataset.org)].apply); });
