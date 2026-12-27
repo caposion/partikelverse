@@ -1,6 +1,4 @@
 import { getTalent, QUIRKS, makeDefaultZones } from './universeData.js';
-import { traitLines, DENSITY } from './traits.js';
-import { weaponKindOf, WEAPON_NAMES } from './weaponKinds.js';
 
 export function mulberry32(a) {
   return () => {
@@ -66,10 +64,14 @@ export function evaluateChar(ch) {
 
   const hp = Math.round(92 + mass * 0.42 + (ch.archetype === 'matter' ? 18 : ch.archetype === 'mind' ? -8 : 0));
   const poolMax = Math.round(100 + (ch.archetype === 'matter' ? 28 : 0) + dNorm * 14);
-  const regen = Math.max(5, Number(((ch.archetype === 'matter' ? 7.2 : ch.archetype === 'entropy' ? 8.2 : 9.6) - dNorm * 1.8 + (age - 30) * 0.04).toFixed(1)));
+  const regen = Math.max(5, Number(((ch.archetype === 'matter' ? 7.2 : 9.6) - dNorm * 1.8 + (age - 30) * 0.04).toFixed(1)));
   const speed = Number((7.5 - (mass - 50) * 0.014 - (ch.archetype === 'matter' ? 0.45 : 0)).toFixed(2));
 
-  const weaponKind = weaponKindOf(ch, zones);
+  let weaponKind = 'blade';
+  if (has('spiral') || ch.id === 'nadia') weaponKind = 'drill';
+  else if (ch.archetype === 'mind') weaponKind = 'prism';
+  else if (t1.elem === 'water') weaponKind = 'lance';
+  else if (t1.elem === 'frost') weaponKind = 'claws';
 
   let rmbKind = 'dagger';
   if (ch.archetype === 'mind') rmbKind = 'prism';
@@ -89,9 +91,6 @@ export function evaluateChar(ch) {
   if (has('lichtenberg')) insights.push({ type: 'ok', text: 'Synergie: Lichtenberg-Narbe spaltet Angriffe in Ketten-Fäden.' });
   if (has('wabe')) insights.push({ type: 'ok', text: 'Synergie: Waben-Mal senkt Konstrukt- und Haltekosten (-20%).' });
   if (hasForced) insights.push({ type: 'warn', text: 'Branding-Preis: Erzwungene Male bringen +12% Schaden bei +12% Verpuffung.' });
-
-  insights.push({ type: 'ok', text: `Dichte ${effectiveDensity} % (${t1[tier]}): ${DENSITY[tier]}.` });
-  insights.push(...traitLines(ch));
 
   const legRoute = t1.elem === 'fire' ? 'Flammen-Schub & Rückstoß-Sprünge'
     : t1.elem === 'electric' ? 'Blitz-Überladungs-Sprint'
@@ -117,7 +116,7 @@ export function evaluateChar(ch) {
     has, hasForced, insights, legRoute, armRoute,
     runMarks: zonesToRunMarks(zones),
     weaponKind, rmbKind,
-    lmbName: ch.lmbName || WEAPON_NAMES[weaponKind],
+    lmbName: ch.lmbName || (weaponKind === 'drill' ? 'Bohrspindel' : weaponKind === 'prism' ? 'Synapsen-Klaue' : weaponKind === 'lance' ? 'Wasserlanze' : weaponKind === 'claws' ? 'Raureif-Klauen' : 'Partikel-Klinge'),
     rmbName: ch.rmbName || (rmbKind === 'prism' ? 'Prismen-Relais' : rmbKind === 'anchor' ? 'Gezeiten-Anker' : rmbKind === 'cluster' ? 'Metall-Cluster' : rmbKind === 'fan' ? 'Splitterfächer' : 'Splitter-Dolch'),
     recName: ch.recName || (rmbKind === 'cluster' ? 'Kipp-Punkt' : 'Recycling'),
     bars: {

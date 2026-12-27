@@ -5,10 +5,7 @@ import {
 } from '../data/universeData.js';
 import { evaluateChar } from '../data/dnaEngine.js';
 import { loadPlayerModel } from '../world/characterMesh.js';
-import { HAIR_STYLES, BEARD_STYLES } from '../world/hair.js';
-import { HEADGEAR } from '../data/appearance.js';
 import { syncStageVisuals } from '../combat/evolution.js';
-import { ROUTES, routeOf } from '../combat/routing.js';
 import { sfx, showToast, renderCharCards } from './hud.js';
 
 let draft = null;
@@ -64,19 +61,18 @@ function setEditorStep(step) {
   };
   document.getElementById('edStepTitle').textContent = titles[step];
 
-  // Backdrop & shell transparent in Step 4 so the 3D character spotlight is 100% unobstructed!
+  // Backdrop transparent in Step 4 so the 3D character shines on the left!
   const overlay = document.getElementById('editorOverlay');
-  const shell = document.getElementById('editorShell');
   if (step === 4) {
     overlay.classList.remove('bg-slate-950/88', 'backdrop-blur-md');
-    overlay.classList.add('bg-slate-950/15');
-    shell.classList.remove('max-w-4xl', 'glass-strong', 'border-slate-600/50');
-    shell.classList.add('max-w-6xl', 'bg-transparent', 'border-transparent', 'shadow-none');
+    overlay.classList.add('bg-slate-950/35');
+    document.getElementById('editorShell').classList.remove('max-w-4xl');
+    document.getElementById('editorShell').classList.add('max-w-6xl');
   } else {
     overlay.classList.add('bg-slate-950/88', 'backdrop-blur-md');
-    overlay.classList.remove('bg-slate-950/15');
-    shell.classList.add('max-w-4xl', 'glass-strong', 'border-slate-600/50');
-    shell.classList.remove('max-w-6xl', 'bg-transparent', 'border-transparent', 'shadow-none');
+    overlay.classList.remove('bg-slate-950/35');
+    document.getElementById('editorShell').classList.add('max-w-4xl');
+    document.getElementById('editorShell').classList.remove('max-w-6xl');
   }
 
   [1, 2, 3, 4].forEach(n => {
@@ -216,14 +212,11 @@ function renderStep4() {
   document.getElementById('edFinSub').textContent = `${ARCHETYPES[draft.archetype].name} · Weg ${draft.path}: ${PATHS[draft.path].name} · ${ev.formName} (${ev.bindType})`;
   document.getElementById('edFinSub').style.color = ev.css1;
   document.getElementById('edFinQuirk').textContent = `✦ 20%-Eigenart: ${ev.quirk}`;
-  document.getElementById('edFinSub').textContent += ` · Skin: ${state.player.model.skinTitle}`;
-
-  renderLook();
 
   document.getElementById('edFinStats').innerHTML = [
     { l: 'HP', v: ev.hp, c: 'text-emerald-300' },
-    { l: 'Verbrauch', v: `${Math.round(10000 / ev.poolMax)}%`, c: 'text-sky-300' },
-    { l: 'Sammelradius', v: `${(1.35 + Math.min(0.9, ev.regen / 25)).toFixed(1)} m`, c: 'text-cyan-300' },
+    { l: 'Pool', v: ev.poolMax, c: 'text-sky-300' },
+    { l: 'Regen/s', v: ev.regen, c: 'text-cyan-300' },
     { l: 'Tempo', v: ev.speed, c: 'text-amber-300' }
   ].map(s => `
     <div class="rounded-xl bg-slate-900/90 border border-slate-700 p-2">
@@ -235,8 +228,8 @@ function renderStep4() {
   document.getElementById('edFinRouting').innerHTML = `
     <div class="rounded-xl bg-slate-900/85 border border-slate-700/80 p-2.5">
       <div class="text-[9.5px] font-black uppercase text-slate-400">Körper-Routing</div>
-      <div class="text-slate-200 mt-0.5"><strong>Beine:</strong> ${ROUTES[routeOf(ev).legs].leg[1]}</div>
-      <div class="text-slate-200"><strong>Arme:</strong> ${ROUTES[routeOf(ev).arms].arm[1]}</div>
+      <div class="text-slate-200 mt-0.5"><strong>Beine:</strong> ${ev.legRoute}</div>
+      <div class="text-slate-200"><strong>Arme:</strong> ${ev.armRoute}</div>
     </div>
     <div class="rounded-xl bg-slate-900/85 border border-slate-700/80 p-2.5">
       <div class="text-[9.5px] font-black uppercase text-slate-400">Kampf-Kit &amp; Physis</div>
@@ -270,45 +263,6 @@ function renderStep4() {
   ].join('');
 
   highlightPreviewStage(3);
-}
-
-const LOOK_SELECTS = [
-  ['hair', 'Frisur', HAIR_STYLES], ['beard', 'Bart', BEARD_STYLES], ['head', 'Kopfbedeckung', HEADGEAR],
-  ['top', 'Oberteil', [['langarm', 'Langarm'], ['shirt', 'Shirt'], ['weste', 'Weste'], ['haut', 'Ohne']]],
-  ['pants', 'Hose', [['lang', 'Lang'], ['kurz', 'Kurz']]],
-  ['boots', 'Stiefel', [['0.09', 'Schuhe'], ['0.3', 'Stiefel'], ['0.5', 'Hoch']]],
-  ['gloves', 'Handschuhe', [['ja', 'Ja'], ['nein', 'Nein']]]
-];
-const LOOK_COLORS = [['skin', 'Haut'], ['hairColor', 'Haare'], ['topColor', 'Oberteil'], ['pantsColor', 'Hose']];
-const LOOK_SLIDERS = [['height', 'Größe', 0.9, 1.1], ['shoulders', 'Schultern', 0.82, 1.25], ['chest', 'Brust', 0.82, 1.3],
-  ['waist', 'Taille', 0.78, 1.35], ['hips', 'Hüfte', 0.85, 1.2], ['arms', 'Arme', 0.75, 1.45], ['legs', 'Beine', 0.8, 1.3]];
-
-function renderLook() {
-  const a = { pants: 'lang', ...state.player.model.appearance };
-  const box = document.getElementById('edFinLook');
-  const field = 'bg-slate-950 border border-slate-700 rounded-lg px-1.5 py-1 text-[11px] font-bold text-white w-full';
-  box.innerHTML = `
-    <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5">${LOOK_SELECTS.map(([key, label, list]) => `
-      <label class="text-slate-400 font-bold">${label}<select data-look="${key}" class="${field}">${list.map(([v, t]) =>
-        `<option value="${v}" ${String(a[key]) === String(v) ? 'selected' : ''}>${t}</option>`).join('')}</select></label>`).join('')}
-    </div>
-    <div class="flex flex-wrap gap-3">${LOOK_COLORS.map(([key, label]) => `
-      <label class="flex items-center gap-1.5 text-slate-300 font-bold"><input type="color" data-look="${key}" value="${a[key]}" class="w-8 h-7 bg-transparent cursor-pointer">${label}</label>`).join('')}
-    </div>
-    <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-3 gap-y-1">${LOOK_SLIDERS.map(([key, label, min, max]) => `
-      <label class="flex items-center gap-2 text-slate-400 font-bold"><span class="w-16 shrink-0">${label}</span><input type="range" data-look="${key}" min="${min}" max="${max}" step="0.01" value="${a[key]}"></label>`).join('')}
-    </div>`;
-  box.querySelectorAll('[data-look]').forEach(el => {
-    el.onchange = () => {
-      const key = el.dataset.look;
-      draft.appearance = { ...(draft.appearance || {}), [key]: el.type === 'range' || key === 'boots' ? Number(el.value) : el.value };
-      const stage = state.player.stage;
-      saveDraftToStorage(false);
-      state.currentEval = evaluateChar(draft);
-      loadPlayerModel(state.currentEval);
-      highlightPreviewStage(stage);
-    };
-  });
 }
 
 function highlightPreviewStage(st) {
@@ -450,16 +404,6 @@ export function initEditorUi(cbs) {
     const code = document.getElementById('edFinDnaBadge').textContent;
     if (navigator.clipboard) navigator.clipboard.writeText(code).catch(() => {});
     showToast(`DNA kopiert: ${code}`);
-  };
-  document.getElementById('btnFinSkin').onclick = () => {
-    draft.skinVariant = (draft.skinVariant || 0) + 1;
-    delete draft.appearance;
-    const stage = state.player.stage;
-    saveDraftToStorage(false);
-    renderStep4();
-    highlightPreviewStage(stage);
-    sfx.ui();
-    showToast(`Neuer Skin: ${state.player.model.skinTitle}`);
   };
   document.getElementById('btnFinDup').onclick = () => {
     const copy = saveDraftToStorage(true);
