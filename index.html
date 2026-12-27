@@ -90,7 +90,21 @@
       <button id="btnCamToggle" class="glass rounded-lg px-2.5 py-1.5 text-[11px] font-bold text-sky-300 hover:text-white transition">Alienation 44°</button>
       <button id="btnAudioToggle" class="glass rounded-lg px-2.5 py-1.5 text-[11px] font-bold text-slate-200 transition" title="Ton: Musik und Effekte, nur Effekte, aus">🔊</button>
       <button id="btnHudEditor" class="glass rounded-lg px-2.5 py-1.5 text-[11px] font-bold text-violet-300 hover:border-violet-400 transition">🧬 Editor</button>
+      <button id="btnHudLayout" class="glass rounded-lg px-2.5 py-1.5 text-[11px] font-bold text-lime-300 transition">✋ HUD</button>
       <button id="btnMenuToggle" class="glass rounded-lg px-2.5 py-1.5 text-[11px] font-bold text-slate-200 transition">Menü</button>
+    </div>
+
+    <!-- HUD anpassen -->
+    <div id="hudEditBar" class="hidden absolute left-1/2 -translate-x-1/2 pointer-events-auto">
+      <div class="glass rounded-xl p-2 flex flex-col items-center gap-1.5 text-center">
+        <div class="text-[11px] font-extrabold text-slate-100">Knöpfe und Sticks an ihren Platz ziehen</div>
+        <label class="flex items-center gap-1.5 text-[11px] font-bold text-slate-300"><input id="hudFloat" type="checkbox" checked /> Sticks erscheinen am Finger</label>
+        <div class="flex gap-1.5">
+          <button id="btnHudReset" class="menu-small">Standard</button>
+          <button id="btnHudCancel" class="menu-small">Abbrechen</button>
+          <button id="btnHudSave" class="menu-small text-amber-300">Speichern</button>
+        </div>
+      </div>
     </div>
 
     <!-- DESKTOP Bottom Center -->
@@ -129,13 +143,17 @@
 
     <!-- MOBILE Dual-Stick Touch HUD -->
     <div id="mobileControls" class="hidden fixed inset-0 pointer-events-none touch-area z-30">
-      <div class="absolute bottom-5 left-5 pointer-events-auto">
+      <!-- Flächen, auf denen die Sticks am Finger erscheinen -->
+      <div id="zoneMove" class="joy-zone left-0"></div>
+      <div id="zoneAim" class="joy-zone right-0"></div>
+
+      <div class="absolute bottom-5 left-5">
         <div id="moveJoyBase" class="joy-base">
           <div id="moveJoyKnob" class="joy-knob"></div>
         </div>
       </div>
 
-      <div class="absolute bottom-4 right-4 pointer-events-auto flex flex-col items-end gap-2">
+      <div class="absolute bottom-4 right-4 flex flex-col items-end gap-2">
         <div class="flex items-center gap-2">
         <button id="mobStanceBtn" class="px-3.5 py-1.5 rounded-full text-xs font-black bg-amber-500/30 border-2 border-amber-400 text-white shadow-lg touch-area">
           BAL

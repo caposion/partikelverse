@@ -2,6 +2,7 @@ import { state } from '../state.js';
 import { renderer } from '../world/arena3d.js';
 import { doLmbAttack, doRmbConstruct, symbiose, doRecycle, doDash, doArm, setStance, setBlock } from '../combat/combatSystem.js';
 import { sfx, showToast } from './hud.js';
+import { initHudLayout, applyHudLayout, hudPrefs } from './hudLayout.js';
 
 export function applyDeviceMode() {
   const isMob = state.deviceMode === 'mobile';
@@ -11,6 +12,7 @@ export function applyDeviceMode() {
   document.getElementById('desktopBottomHud').classList.toggle('hidden', isMob);
   document.getElementById('mobileControls').classList.toggle('hidden', !isMob);
   document.getElementById('hud').classList.toggle('touch', isMob);
+  applyHudLayout();
 }
 
 export function toggleDeviceMode() {
@@ -61,9 +63,10 @@ function bindAimButton(id, fire, autoAim = true) {
   btn.addEventListener('pointercancel', end);
 }
 
-function bindJoystick(baseId, knobId, stateObj, isAttack) {
+function bindJoystick(baseId, knobId, zoneId, stateObj, isAttack) {
   const base = document.getElementById(baseId);
   const knob = document.getElementById(knobId);
+  const zone = document.getElementById(zoneId);
   const maxR = 42;
   const update = (cx, cy) => {
     const r = base.getBoundingClientRect();
@@ -76,16 +79,12 @@ function bindJoystick(baseId, knobId, stateObj, isAttack) {
     stateObj.dy = dy / maxR;
     knob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
   };
-  base.addEventListener('pointerdown', e => {
-    e.preventDefault(); e.stopPropagation(); base.setPointerCapture(e.pointerId);
-    stateObj.active = true; stateObj.id = e.pointerId; stateObj.moved = false;
-    if (isAttack) state.chargeStart = performance.now();
-    update(e.clientX, e.clientY);
-  });
-  base.addEventListener('pointermove', e => {
-    if (!stateObj.active || e.pointerId !== stateObj.id) return;
-    e.stopPropagation(); update(e.clientX, e.clientY);
-  });
+  // Der Stick erscheint dort, wo der Finger aufsetzt, und kehrt danach an seinen Platz zurück
+  const summon = e => {
+    base.style.transform = '';
+    const r = base.getBoundingClientRect();
+    base.style.transform = `translate(${e.clientX - (r.left + r.width / 2)}px, ${e.clientY - (r.top + r.height / 2)}px)`;
+  };
   const end = e => {
     if (!stateObj.active || e.pointerId !== stateObj.id) return;
     e.stopPropagation();
@@ -100,9 +99,25 @@ function bindJoystick(baseId, knobId, stateObj, isAttack) {
     }
     stateObj.active = false; stateObj.dx = 0; stateObj.dy = 0;
     knob.style.transform = 'translate(-50%, -50%)';
+    base.style.transform = ''; base.classList.remove('live');
   };
-  base.addEventListener('pointerup', end);
-  base.addEventListener('pointercancel', end);
+  [base, zone].forEach(area => {
+    area.addEventListener('pointerdown', e => {
+      if (area === zone && !hudPrefs.float) return;
+      e.preventDefault(); e.stopPropagation(); area.setPointerCapture(e.pointerId);
+      if (area === zone) summon(e);
+      base.classList.add('live');
+      stateObj.active = true; stateObj.id = e.pointerId; stateObj.moved = false;
+      if (isAttack) state.chargeStart = performance.now();
+      update(e.clientX, e.clientY);
+    });
+    area.addEventListener('pointermove', e => {
+      if (!stateObj.active || e.pointerId !== stateObj.id) return;
+      e.stopPropagation(); update(e.clientX, e.clientY);
+    });
+    area.addEventListener('pointerup', end);
+    area.addEventListener('pointercancel', end);
+  });
 }
 
 export function initControls() {
@@ -144,8 +159,9 @@ export function initControls() {
     b.onclick = () => setStance(Number(b.dataset.stance));
   });
 
-  bindJoystick('moveJoyBase', 'moveJoyKnob', state.joyMove);
-  bindJoystick('aimJoyBase', 'aimJoyKnob', state.joyAim, true);
+  bindJoystick('moveJoyBase', 'moveJoyKnob', 'zoneMove', state.joyMove);
+  bindJoystick('aimJoyBase', 'aimJoyKnob', 'zoneAim', state.joyAim, true);
+  initHudLayout();
 
   const block = document.getElementById('mobBlockBtn');
   block.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); block.setPointerCapture(e.pointerId); setBlock(true); });
