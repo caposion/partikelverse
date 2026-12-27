@@ -1,0 +1,479 @@
+import { state } from '../state.js';
+import {
+  ARCHETYPES, PATHS, TALENTS, MASTERIES, ZONES, MARK_NAMES,
+  makeDefaultZones, upsertCustomChar, getCharById
+} from '../data/universeData.js';
+import { evaluateChar } from '../data/dnaEngine.js';
+import { loadPlayerModel } from '../world/characterMesh.js';
+import { HAIR_STYLES, BEARD_STYLES } from '../world/hair.js';
+import { HEADGEAR } from '../data/appearance.js';
+import { syncStageVisuals } from '../combat/evolution.js';
+import { ROUTES, routeOf } from '../combat/routing.js';
+import { sfx, showToast, renderCharCards } from './hud.js';
+
+let draft = null;
+let focusedZone = 'rightArm';
+let particlePts = [];
+let callbacks = { onStartGame: null, onReturnMenu: null };
+
+function createBlankDraft() {
+  return {
+    id: 'custom_' + Date.now(),
+    custom: true,
+    name: 'Unikat #' + Math.floor(100 + Math.random() * 899),
+    nick: 'Funke',
+    archetype: 'entropy',
+    path: 1,
+    t1: 'feuer',
+    t2: 'metall',
+    mastery: MASTERIES[0],
+    density: 55,
+    seed: 10000 + Math.floor(Math.random() * 89999),
+    mass: 52,
+    age: 29,
+    zones: makeDefaultZones()
+  };
+}
+
+export function openEditor(existingChar = null) {
+  draft = existingChar ? JSON.parse(JSON.stringify(existingChar)) : createBlankDraft();
+  if (!draft.zones) draft.zones = makeDefaultZones();
+  if (!draft.mastery) draft.mastery = MASTERIES[0];
+  if (draft.mass === undefined) draft.mass = 52;
+  if (draft.age === undefined) draft.age = 29;
+  if (!existingChar) {
+    delete draft.overrideColors; delete draft.lmbName; delete draft.rmbName; delete draft.recName;
+  }
+
+  focusedZone = 'rightArm';
+  state.gameState = 'editor';
+  document.getElementById('hud').classList.add('hidden');
+  document.getElementById('startOverlay').classList.add('hidden');
+  document.getElementById('editorOverlay').classList.remove('hidden');
+
+  setEditorStep(existingChar ? 4 : 1);
+}
+
+function setEditorStep(step) {
+  state.editorStep = step;
+  const titles = {
+    1: 'Schritt 1: Partikel-Anlagen (Verdeckt)',
+    2: 'Schritt 2: Partikel-Enthüllung',
+    3: 'Schritt 3: Körper als Leiter (Verdeckt)',
+    4: 'Schritt 4: Finaler Charakter (Vollständige Ansicht)'
+  };
+  document.getElementById('edStepTitle').textContent = titles[step];
+
+  // Backdrop & shell transparent in Step 4 so the 3D character spotlight is 100% unobstructed!
+  const overlay = document.getElementById('editorOverlay');
+  const shell = document.getElementById('editorShell');
+  if (step === 4) {
+    overlay.classList.remove('bg-slate-950/88', 'backdrop-blur-md');
+    overlay.classList.add('bg-slate-950/15');
+    shell.classList.remove('max-w-4xl', 'glass-strong', 'border-slate-600/50');
+    shell.classList.add('max-w-6xl', 'bg-transparent', 'border-transparent', 'shadow-none');
+  } else {
+    overlay.classList.add('bg-slate-950/88', 'backdrop-blur-md');
+    overlay.classList.remove('bg-slate-950/15');
+    shell.classList.add('max-w-4xl', 'glass-strong', 'border-slate-600/50');
+    shell.classList.remove('max-w-6xl', 'bg-transparent', 'border-transparent', 'shadow-none');
+  }
+
+  [1, 2, 3, 4].forEach(n => {
+    document.getElementById(`edStep${n}`).classList.toggle('hidden', n !== step);
+  });
+
+  document.getElementById('edStepper').innerHTML = [1, 2, 3, 4].map(n => `
+    <span class="px-2 py-0.5 rounded-full border ${n === step ? 'bg-sky-500 text-slate-950 border-sky-400' : n < step ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/50' : 'bg-slate-900 text-slate-500 border-slate-700'}">${n}</span>
+  `).join('');
+
+  if (step === 1) renderStep1();
+  if (step === 2) renderStep2();
+  if (step === 3) renderStep3();
+  if (step === 4) renderStep4();
+}
+
+function renderStep1() {
+  const ag = document.getElementById('edArchGrid');
+  ag.innerHTML = Object.entries(ARCHETYPES).map(([id, a]) => `
+    <button data-ea="${id}" class="p-2 rounded-xl border text-left transition ${draft.archetype === id ? 'bg-sky-500/20 border-sky-400 text-white' : 'bg-slate-950 border-slate-700 text-slate-300 hover:border-slate-500'}">
+      <div class="text-xs font-extrabold">${a.name}</div>
+      <div class="text-[10px] text-slate-400 mt-0.5">${a.desc}</div>
+    </button>
+  `).join('');
+  ag.querySelectorAll('[data-ea]').forEach(b => {
+    b.onclick = () => {
+      draft.archetype = b.dataset.ea;
+      draft.path = ARCHETYPES[draft.archetype].paths[0];
+      sfx.ui(); renderStep1();
+    };
+  });
+
+  const pg = document.getElementById('edPathGrid');
+  pg.innerHTML = ARCHETYPES[draft.archetype].paths.map(pid => `
+    <button data-ep="${pid}" class="p-2 rounded-xl border text-left transition ${draft.path === pid ? 'bg-sky-500/20 border-sky-400 text-white' : 'bg-slate-950 border-slate-700 text-slate-300 hover:border-slate-500'}">
+      <div class="text-xs font-extrabold">Weg ${pid}: ${PATHS[pid].name}</div>
+      <div class="text-[10px] text-slate-400">${PATHS[pid].desc}</div>
+    </button>
+  `).join('');
+  pg.querySelectorAll('[data-ep]').forEach(b => {
+    b.onclick = () => { draft.path = Number(b.dataset.ep); sfx.ui(); renderStep1(); };
+  });
+
+  const s1 = document.getElementById('edTalent1');
+  const s2 = document.getElementById('edTalent2');
+  if (!s1.options.length) {
+    const opts = TALENTS.map(t => `<option value="${t.id}">${t.name}</option>`).join('');
+    s1.innerHTML = opts; s2.innerHTML = opts;
+  }
+  s1.value = draft.t1; s2.value = draft.t2;
+
+  const sm = document.getElementById('edMastery');
+  if (!sm.options.length) {
+    sm.innerHTML = MASTERIES.map(m => `<option value="${m}">${m}</option>`).join('');
+  }
+  sm.value = draft.mastery;
+
+  document.getElementById('edDensity').value = draft.density;
+  document.getElementById('edDensityVal').textContent = `${draft.density}%`;
+}
+
+function renderStep2() {
+  const ev = evaluateChar(draft);
+  particlePts = [];
+  document.getElementById('edRevForm').textContent = ev.formName;
+  document.getElementById('edRevForm').style.color = ev.css1;
+  document.getElementById('edRevBind').textContent = ev.bindType;
+  document.getElementById('edRevDna').textContent = ev.dnaCode;
+  document.getElementById('edRevDeviation').textContent = ev.deviated
+    ? `⚡ Evolutions-Abweichung! Effektive Dichte kippte auf ${ev.effectiveDensity}% → ${ev.formName}.`
+    : `Stabile Ausprägung bei effektiver Dichte ${ev.effectiveDensity}% (${ev.formName}).`;
+  document.getElementById('edRevQuirk').textContent = ev.quirk;
+  document.getElementById('edSwatch1').style.background = ev.css1;
+  document.getElementById('edSwatch2').style.background = ev.css2;
+}
+
+function renderStep3() {
+  document.getElementById('edName').value = draft.name;
+  document.getElementById('edNick').value = draft.nick || '';
+  document.getElementById('edMass').value = draft.mass;
+  document.getElementById('edMassVal').textContent = `${draft.mass}%`;
+  document.getElementById('edAge').value = draft.age;
+  document.getElementById('edAgeVal').textContent = `${draft.age} J.`;
+
+  const fz = draft.zones[focusedZone];
+  document.getElementById('edFocusedZoneLbl').textContent = `Zone: ${ZONES[focusedZone]}`;
+  document.getElementById('edZoneMarkSel').value = fz.m;
+  document.getElementById('btnZoneOrigin').textContent = fz.f ? 'Ursprung: Erzwungen (Branding)' : 'Ursprung: Angeboren / Natürlich';
+
+  document.querySelectorAll('#edBodySvg .svg-zone').forEach(el => {
+    el.classList.toggle('focused', el.dataset.zone === focusedZone);
+  });
+
+  const ev = evaluateChar(draft);
+  const coords = { head: [100, 44], torso: [100, 118], rightArm: [46, 136], leftArm: [154, 136], legs: [100, 222] };
+  document.getElementById('edSvgMarks').innerHTML = Object.entries(draft.zones).map(([zid, z]) => {
+    if (z.m === 'none') return '';
+    const [x, y] = coords[zid];
+    const col = z.f ? '#f59e0b' : ev.css1;
+    if (z.m === 'ring') return `<circle cx="${x}" cy="${y}" r="8" fill="none" stroke="${col}" stroke-width="2"/><circle cx="${x}" cy="${y}" r="14" fill="none" stroke="${col}" stroke-width="1.3" stroke-dasharray="3 2"/>`;
+    if (z.m === 'spiral') return `<path d="M${x} ${y} m-2 0 a4 4 0 1 0 8 0 a8 8 0 1 0 -16 0" fill="none" stroke="${col}" stroke-width="2"/>`;
+    if (z.m === 'leit') return `<line x1="${x}" y1="${y - 22}" x2="${x}" y2="${y + 22}" stroke="${col}" stroke-width="2.6"/>`;
+    if (z.m === 'wabe') return `<polygon points="${x},${y - 11} ${x + 10},${y - 5} ${x + 10},${y + 5} ${x},${y + 11} ${x - 10},${y + 5} ${x - 10},${y - 5}" fill="none" stroke="${col}" stroke-width="2"/>`;
+    return `<path d="M${x - 9} ${y - 10} L${x + 3} ${y} L${x - 4} ${y + 6} L${x + 9} ${y + 12}" fill="none" stroke="${col}" stroke-width="2.2"/>`;
+  }).join('');
+
+  const active = Object.entries(draft.zones).filter(([, z]) => z.m !== 'none');
+  document.getElementById('edZoneChips').innerHTML = active.length
+    ? active.map(([zid, z]) => `<span class="text-[9.5px] font-bold px-2 py-0.5 rounded bg-slate-800 border border-slate-600 text-sky-300">${ZONES[zid]}: ${MARK_NAMES[z.m]}</span>`).join('')
+    : '<span class="text-[10px] text-slate-500">Noch keine Male oder Narben gesetzt</span>';
+}
+
+function saveDraftToStorage(asDuplicate = false) {
+  const copy = JSON.parse(JSON.stringify(draft));
+  copy.custom = true;
+  delete copy.overrideColors; delete copy.lmbName; delete copy.rmbName; delete copy.recName;
+  if (asDuplicate || !copy.id || !copy.id.startsWith('custom_')) {
+    copy.id = 'custom_' + Date.now();
+    draft.id = copy.id;
+    if (asDuplicate) copy.name = `${copy.name} (Kopie)`;
+  }
+  upsertCustomChar(copy);
+  state.selectedCharId = copy.id;
+  renderCharCards(ch => openEditor(ch), syncStageVisuals);
+  return copy;
+}
+
+function renderStep4() {
+  const ev = evaluateChar(draft);
+  state.currentEval = ev;
+  state.player.stage = 3;
+  loadPlayerModel(ev);
+  syncStageVisuals();
+
+  document.getElementById('edFinDnaBadge').textContent = ev.dnaCode;
+  document.getElementById('edFinName').textContent = `${draft.name}${draft.nick ? ` „${draft.nick}“` : ''}`;
+  document.getElementById('edFinSub').textContent = `${ARCHETYPES[draft.archetype].name} · Weg ${draft.path}: ${PATHS[draft.path].name} · ${ev.formName} (${ev.bindType})`;
+  document.getElementById('edFinSub').style.color = ev.css1;
+  document.getElementById('edFinQuirk').textContent = `✦ 20%-Eigenart: ${ev.quirk}`;
+  document.getElementById('edFinSub').textContent += ` · Skin: ${state.player.model.skinTitle}`;
+
+  renderLook();
+
+  document.getElementById('edFinStats').innerHTML = [
+    { l: 'HP', v: ev.hp, c: 'text-emerald-300' },
+    { l: 'Verbrauch', v: `${Math.round(10000 / ev.poolMax)}%`, c: 'text-sky-300' },
+    { l: 'Sammelradius', v: `${(1.35 + Math.min(0.9, ev.regen / 25)).toFixed(1)} m`, c: 'text-cyan-300' },
+    { l: 'Tempo', v: ev.speed, c: 'text-amber-300' }
+  ].map(s => `
+    <div class="rounded-xl bg-slate-900/90 border border-slate-700 p-2">
+      <div class="text-[9px] font-bold uppercase text-slate-400">${s.l}</div>
+      <div class="mono text-sm font-black ${s.c}">${s.v}</div>
+    </div>
+  `).join('');
+
+  document.getElementById('edFinRouting').innerHTML = `
+    <div class="rounded-xl bg-slate-900/85 border border-slate-700/80 p-2.5">
+      <div class="text-[9.5px] font-black uppercase text-slate-400">Körper-Routing</div>
+      <div class="text-slate-200 mt-0.5"><strong>Beine:</strong> ${ROUTES[routeOf(ev).legs].leg[1]}</div>
+      <div class="text-slate-200"><strong>Arme:</strong> ${ROUTES[routeOf(ev).arms].arm[1]}</div>
+    </div>
+    <div class="rounded-xl bg-slate-900/85 border border-slate-700/80 p-2.5">
+      <div class="text-[9.5px] font-black uppercase text-slate-400">Kampf-Kit &amp; Physis</div>
+      <div class="text-slate-200 mt-0.5">${ev.lmbName} · ${ev.rmbName} · ${ev.recName}</div>
+      <div class="text-slate-400">Masse ${draft.mass}% · Alter ${draft.age} J. · ${draft.mastery}</div>
+    </div>
+  `;
+
+  document.getElementById('edFinBars').innerHTML = [
+    { l: 'Überzug-Fläche', r: 'Kern-Härte', v: ev.bars.kern },
+    { l: 'Regeneration', r: 'Kapazität', v: ev.bars.cap },
+    { l: 'Schub-Tempo', r: 'Masse / HP', v: ev.bars.mass }
+  ].map(b => `
+    <div>
+      <div class="flex justify-between text-[9.5px] font-bold text-slate-400 mb-0.5"><span>${b.l}</span><span>${b.r}</span></div>
+      <div class="relative h-2 rounded-full bg-slate-950 border border-slate-700">
+        <div class="absolute top-1/2 w-3 h-3 rounded-full border-2 border-slate-950" style="left:${b.v}%;background:${ev.css1};transform:translate(-50%,-50%)"></div>
+      </div>
+    </div>
+  `).join('');
+
+  const marksSummary = Object.entries(draft.zones)
+    .filter(([, z]) => z.m !== 'none')
+    .map(([zid, z]) => `${ZONES[zid]}: ${MARK_NAMES[z.m]}${z.f ? ' (Branding)' : ''}`);
+
+  document.getElementById('edFinMarksAndConflicts').innerHTML = [
+    `<div class="text-[10.5px] px-2.5 py-1 rounded-lg bg-slate-900/90 border border-slate-700 text-slate-300"><strong>Körper-Leiter:</strong> ${marksSummary.length ? marksSummary.join(' · ') : 'Unversehrter Fluss'}</div>`,
+    ...ev.insights.map(ins => `
+      <div class="text-[10.5px] px-2.5 py-1 rounded-lg border ${ins.type === 'warn' ? 'bg-amber-500/10 border-amber-500/45 text-amber-200' : 'bg-emerald-500/10 border-emerald-500/40 text-emerald-200'}">${ins.text}</div>
+    `)
+  ].join('');
+
+  highlightPreviewStage(3);
+}
+
+const LOOK_SELECTS = [
+  ['hair', 'Frisur', HAIR_STYLES], ['beard', 'Bart', BEARD_STYLES], ['head', 'Kopfbedeckung', HEADGEAR],
+  ['top', 'Oberteil', [['langarm', 'Langarm'], ['shirt', 'Shirt'], ['weste', 'Weste'], ['haut', 'Ohne']]],
+  ['pants', 'Hose', [['lang', 'Lang'], ['kurz', 'Kurz']]],
+  ['boots', 'Stiefel', [['0.09', 'Schuhe'], ['0.3', 'Stiefel'], ['0.5', 'Hoch']]],
+  ['gloves', 'Handschuhe', [['ja', 'Ja'], ['nein', 'Nein']]]
+];
+const LOOK_COLORS = [['skin', 'Haut'], ['hairColor', 'Haare'], ['topColor', 'Oberteil'], ['pantsColor', 'Hose']];
+const LOOK_SLIDERS = [['height', 'Größe', 0.9, 1.1], ['shoulders', 'Schultern', 0.82, 1.25], ['chest', 'Brust', 0.82, 1.3],
+  ['waist', 'Taille', 0.78, 1.35], ['hips', 'Hüfte', 0.85, 1.2], ['arms', 'Arme', 0.75, 1.45], ['legs', 'Beine', 0.8, 1.3]];
+
+function renderLook() {
+  const a = { pants: 'lang', ...state.player.model.appearance };
+  const box = document.getElementById('edFinLook');
+  const field = 'bg-slate-950 border border-slate-700 rounded-lg px-1.5 py-1 text-[11px] font-bold text-white w-full';
+  box.innerHTML = `
+    <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5">${LOOK_SELECTS.map(([key, label, list]) => `
+      <label class="text-slate-400 font-bold">${label}<select data-look="${key}" class="${field}">${list.map(([v, t]) =>
+        `<option value="${v}" ${String(a[key]) === String(v) ? 'selected' : ''}>${t}</option>`).join('')}</select></label>`).join('')}
+    </div>
+    <div class="flex flex-wrap gap-3">${LOOK_COLORS.map(([key, label]) => `
+      <label class="flex items-center gap-1.5 text-slate-300 font-bold"><input type="color" data-look="${key}" value="${a[key]}" class="w-8 h-7 bg-transparent cursor-pointer">${label}</label>`).join('')}
+    </div>
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-3 gap-y-1">${LOOK_SLIDERS.map(([key, label, min, max]) => `
+      <label class="flex items-center gap-2 text-slate-400 font-bold"><span class="w-16 shrink-0">${label}</span><input type="range" data-look="${key}" min="${min}" max="${max}" step="0.01" value="${a[key]}"></label>`).join('')}
+    </div>`;
+  box.querySelectorAll('[data-look]').forEach(el => {
+    el.onchange = () => {
+      const key = el.dataset.look;
+      draft.appearance = { ...(draft.appearance || {}), [key]: el.type === 'range' || key === 'boots' ? Number(el.value) : el.value };
+      const stage = state.player.stage;
+      saveDraftToStorage(false);
+      state.currentEval = evaluateChar(draft);
+      loadPlayerModel(state.currentEval);
+      highlightPreviewStage(stage);
+    };
+  });
+}
+
+function highlightPreviewStage(st) {
+  state.player.stage = st;
+  syncStageVisuals();
+  document.querySelectorAll('.fin-st-btn').forEach(b => {
+    const on = Number(b.dataset.prevst) === st;
+    b.className = `fin-st-btn px-2.5 py-1 rounded-lg text-[10px] ${on ? 'font-extrabold bg-sky-500 text-slate-950' : 'font-bold text-slate-300 hover:text-white'}`;
+  });
+}
+
+export function tickEditorParticleCanvas() {
+  if (state.gameState !== 'editor' || state.editorStep !== 2 || !draft) return;
+  const cv = document.getElementById('edParticleCanvas');
+  const ctx = cv.getContext('2d');
+  const rect = cv.getBoundingClientRect();
+  if (cv.width !== Math.floor(rect.width) || cv.height !== Math.floor(rect.height)) {
+    cv.width = Math.max(200, Math.floor(rect.width));
+    cv.height = Math.max(180, Math.floor(rect.height));
+  }
+  const w = cv.width, h = cv.height;
+  ctx.clearRect(0, 0, w, h);
+  const ev = evaluateChar(draft);
+
+  while (particlePts.length < 48) {
+    const a = Math.random() * Math.PI * 2;
+    particlePts.push({
+      x: w / 2 + Math.cos(a) * (15 + Math.random() * 68),
+      y: h / 2 + Math.sin(a) * (15 + Math.random() * 58),
+      vx: Math.cos(a) * (0.45 + Math.random()),
+      vy: ev.bindType === 'Gasförmig' ? -(0.6 + Math.random()) : Math.sin(a) * (0.45 + Math.random()),
+      life: 0, max: 55 + Math.random() * 65, sz: 2.6 + Math.random() * 4.2,
+      col: Math.random() < 0.65 ? ev.css1 : ev.css2
+    });
+  }
+
+  if (ev.bindType === 'Fasrig') {
+    ctx.strokeStyle = ev.css1; ctx.globalAlpha = 0.3;
+    for (let i = 0; i < particlePts.length; i++) {
+      for (let j = i + 1; j < Math.min(particlePts.length, i + 4); j++) {
+        if (Math.hypot(particlePts[i].x - particlePts[j].x, particlePts[i].y - particlePts[j].y) < 78) {
+          ctx.beginPath(); ctx.moveTo(particlePts[i].x, particlePts[i].y); ctx.lineTo(particlePts[j].x, particlePts[j].y); ctx.stroke();
+        }
+      }
+    }
+  }
+
+  for (let i = particlePts.length - 1; i >= 0; i--) {
+    const p = particlePts[i]; p.life++;
+    p.x += p.vx; p.y += p.vy;
+    ctx.globalAlpha = Math.max(0, Math.sin((p.life / p.max) * Math.PI) * 0.92);
+    ctx.fillStyle = p.col;
+    ctx.beginPath();
+    if (ev.bindType === 'Kristallin') {
+      ctx.moveTo(p.x, p.y - p.sz); ctx.lineTo(p.x + p.sz * 0.7, p.y);
+      ctx.lineTo(p.x, p.y + p.sz); ctx.lineTo(p.x - p.sz * 0.7, p.y);
+    } else {
+      ctx.arc(p.x, p.y, ev.bindType === 'Gasförmig' ? p.sz * 1.85 : p.sz * 0.9, 0, Math.PI * 2);
+    }
+    ctx.fill();
+    if (p.life >= p.max) particlePts.splice(i, 1);
+  }
+  ctx.globalAlpha = 1;
+}
+
+export function initEditorUi(cbs) {
+  callbacks = cbs;
+
+  document.getElementById('edTalent1').onchange = e => { draft.t1 = e.target.value; };
+  document.getElementById('edTalent2').onchange = e => { draft.t2 = e.target.value; };
+  document.getElementById('edMastery').onchange = e => { draft.mastery = e.target.value; };
+  document.getElementById('edDensity').oninput = e => {
+    draft.density = Number(e.target.value);
+    document.getElementById('edDensityVal').textContent = `${draft.density}%`;
+  };
+
+  document.getElementById('btnEdRandom1').onclick = () => {
+    const archs = ['entropy', 'matter', 'mind'];
+    const a = archs[Math.floor(Math.random() * 3)];
+    draft.archetype = a;
+    draft.path = ARCHETYPES[a].paths[Math.floor(Math.random() * 2)];
+    draft.t1 = TALENTS[Math.floor(Math.random() * TALENTS.length)].id;
+    draft.t2 = TALENTS[Math.floor(Math.random() * TALENTS.length)].id;
+    draft.mastery = MASTERIES[Math.floor(Math.random() * MASTERIES.length)];
+    draft.density = 8 + Math.floor(Math.random() * 88);
+    draft.seed = 10000 + Math.floor(Math.random() * 89999);
+    sfx.ui(); renderStep1(); showToast('Zufällige Anlagen vorbereitet!');
+  };
+
+  document.getElementById('btnTriggerEvo').onclick = () => {
+    draft.seed = 10000 + Math.floor(Math.random() * 89999);
+    sfx.levelUp(); setEditorStep(2);
+  };
+
+  document.getElementById('btnBackStep1').onclick = () => { sfx.ui(); setEditorStep(1); };
+  document.getElementById('btnRerollEvo2').onclick = () => {
+    draft.seed = 10000 + Math.floor(Math.random() * 89999);
+    sfx.ui(); renderStep2();
+  };
+  document.getElementById('btnToStep3').onclick = () => { sfx.ui(); setEditorStep(3); };
+
+  // Step 3 inputs
+  document.getElementById('edName').oninput = e => { draft.name = e.target.value; };
+  document.getElementById('edNick').oninput = e => { draft.nick = e.target.value; };
+  document.getElementById('edMass').oninput = e => {
+    draft.mass = Number(e.target.value);
+    document.getElementById('edMassVal').textContent = `${draft.mass}%`;
+  };
+  document.getElementById('edAge').oninput = e => {
+    draft.age = Number(e.target.value);
+    document.getElementById('edAgeVal').textContent = `${draft.age} J.`;
+  };
+  document.querySelectorAll('#edBodySvg .svg-zone').forEach(el => {
+    el.onclick = () => { focusedZone = el.dataset.zone; sfx.ui(); renderStep3(); };
+  });
+  document.getElementById('edZoneMarkSel').onchange = e => {
+    draft.zones[focusedZone].m = e.target.value;
+    renderStep3();
+  };
+  document.getElementById('btnZoneOrigin').onclick = () => {
+    draft.zones[focusedZone].f = !draft.zones[focusedZone].f;
+    sfx.ui(); renderStep3();
+  };
+
+  document.getElementById('btnBackStep2').onclick = () => { sfx.ui(); setEditorStep(2); };
+  document.getElementById('btnFinalizeChar').onclick = () => {
+    if (!draft.name.trim()) draft.name = 'Unikat';
+    saveDraftToStorage(false);
+    sfx.levelUp();
+    setEditorStep(4);
+    showToast(`Finaler Charakter erstellt & gespeichert: ${draft.name}`);
+  };
+
+  // Step 4 controls
+  document.querySelectorAll('.fin-st-btn').forEach(b => {
+    b.onclick = () => { sfx.ui(); highlightPreviewStage(Number(b.dataset.prevst)); };
+  });
+  document.getElementById('btnCopyFinDna').onclick = () => {
+    const code = document.getElementById('edFinDnaBadge').textContent;
+    if (navigator.clipboard) navigator.clipboard.writeText(code).catch(() => {});
+    showToast(`DNA kopiert: ${code}`);
+  };
+  document.getElementById('btnFinSkin').onclick = () => {
+    draft.skinVariant = (draft.skinVariant || 0) + 1;
+    delete draft.appearance;
+    const stage = state.player.stage;
+    saveDraftToStorage(false);
+    renderStep4();
+    highlightPreviewStage(stage);
+    sfx.ui();
+    showToast(`Neuer Skin: ${state.player.model.skinTitle}`);
+  };
+  document.getElementById('btnFinDup').onclick = () => {
+    const copy = saveDraftToStorage(true);
+    draft = copy;
+    renderStep4();
+    showToast(`Dupliziert: ${copy.name}`);
+  };
+  document.getElementById('btnFinMenu').onclick = () => {
+    if (callbacks.onReturnMenu) callbacks.onReturnMenu();
+  };
+  document.getElementById('btnFinPlay').onclick = () => {
+    if (callbacks.onStartGame) callbacks.onStartGame();
+  };
+  document.getElementById('btnCloseEditor').onclick = () => {
+    if (callbacks.onReturnMenu) callbacks.onReturnMenu();
+  };
+}

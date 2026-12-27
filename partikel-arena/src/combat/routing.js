@@ -1,0 +1,276 @@
+// Körper-Routing (GDD Abschnitt 4): Partikel in Beine oder Arme umlenken, je nach Art anders
+import { state } from '../state.js';
+import { dynamicGroup, playerGroup } from '../world/arena3d.js';
+import { flat, flame, ball } from '../world/comicStyle.js';
+import { addEffect } from './effects.js';
+import { spawnFct, sfx } from '../ui/hud.js';
+import { coverTop, groundY } from '../world/terrain.js';
+
+const THREE = window.THREE;
+
+// [Name, Text, -, Partikelkosten], cd = Abklingzeit der Beine
+export const ROUTES = {
+  fire:      { leg: ['SCHUB', 'Schub-Sprint mit Feuerspur', 16, 18, 0.9], arm: ['ABSTOSS', 'Brems-Abstoß: stößt Gegner weg und dich zurück', 14, 20] },
+  electric:  { leg: ['BLITZ', 'Gerader Überladungs-Sprint durch Gegner, schwer zu lenken', 14, 20, 1.0], arm: ['SCHLAG', 'Boden-Entladung: betäubt kurz im Umkreis', 18, 24] },
+  water:     { leg: ['GLEITEN', 'Flug knapp über dem Boden, lenkbar und über Deckungen hinweg', 10, 14, 1.4], arm: ['PEITSCHE', 'Strömungs-Peitsche: zieht Gegner heran', 12, 18] },
+  gas:       { leg: ['SCHWEBE', 'Hoch in die Luft und kurz schweben, unten bleibt eine Sichtwand', 9, 14, 0.8], arm: ['NEBEL', 'Rückstoß nach hinten, hinterlässt eine Sichtwand', 12, 16] },
+  structure: { leg: ['SPRUNG', 'Tritt-Plattform: Sprung mit Aufschlag, landet auch auf Containern', 12, 24, 1.2], arm: ['KLAUE', 'Kletter-Klauen am Container, sonst Schild-Stoß', 14, 24] },
+  thread:    { leg: ['FADEN', 'Faden zur nächsten Wand oder Deckung und heranziehen, Prismen in Laufrichtung zuerst', 9, 14, 0.7], arm: ['ZUG', 'Faden-Zug: reißt den nächsten Gegner heran und lähmt ihn', 14, 20] }
+};
+
+export function routeOf(ev) {
+  const elem = ev.t1.elem, tier = ev.tier;
+  if (elem === 'fire' || elem === 'electric' || elem === 'water') return { legs: elem, arms: elem };
+  if (elem === 'mind') return { legs: 'thread', arms: 'thread' };
+  if (elem === 'smoke' || elem === 'acoustic' || (elem === 'frost' && tier === 'low')) return { legs: 'gas', arms: 'gas' };
+  // Flüssiges Metall gleitet, greift aber hart zu
+  if (elem === 'metal' && tier !== 'high') return { legs: 'water', arms: 'structure' };
+  return { legs: 'structure', arms: 'structure' };
+}
+
+export function resetRouting() {
+  state.smokes = []; state.trails = [];
+  Object.assign(state.player, { perch: null, glideT: 0, leapT: 0, leapMax: 0, slam: 0, armCd: 0, noBlockT: 0 });
+}
+
+export function inSmoke(x, z) {
+  return state.smokes.some(s => Math.hypot(x - s.x, z - s.z) < s.r)
+    || state.clouds.some(c => Math.hypot(x - c.x, z - c.z) < c.r);
+}
+
+export function smokeBetween(x1, z1, x2, z2) {
+  for (let i = 0; i <= 8; i++) if (inSmoke(x1 + (x2 - x1) * i / 8, z1 + (z2 - z1) * i / 8)) return true;
+  return false;
+}
+
+export function smokeWall(x, z, r = 2.4, life = 2.8) {
+  const g = new THREE.Group(); g.position.set(x, 0, z);
+  for (let i = 0; i < 7; i++) {
+    const puff = new THREE.Mesh(ball(r * (0.35 + Math.random() * 0.2)), flat(0xcfc6d6, 0.45));
+    puff.position.set((Math.random() - 0.5) * r, 0.6 + Math.random() * 0.9, (Math.random() - 0.5) * r);
+    g.add(puff);
+  }
+  state.smokes.push({ x, z, r, life });
+  addEffect(g, life, k => g.scale.setScalar(0.7 + Math.min(1, k * 5) * 0.3));
+}
+
+function ring(x, z, r, color) {
+  const m = new THREE.Mesh(new THREE.RingGeometry(r * 0.82, r, 40), flat(color, 0.8));
+  m.rotation.x = -Math.PI / 2; m.position.set(x, 0.15, z);
+  addEffect(m, 0.3, k => { m.scale.setScalar(0.4 + k * 0.6); m.material.opacity = 0.8 * (1 - k); });
+}
+
+function around(x, z, r, fn) {
+  [...state.enemies].forEach(en => {
+    const d = Math.hypot(en.x - x, en.z - z);
+    if (d < r + en.r) fn(en, (en.x - x) / (d || 1), (en.z - z) / (d || 1), d);
+  });
+}
+
+function climbOnto(c) {
+  const p = state.player;
+  p.x = Math.max(c.x - c.w / 2 + 0.3, Math.min(c.x + c.w / 2 - 0.3, p.x));
+  p.z = Math.max(c.z - c.d / 2 + 0.3, Math.min(c.z + c.d / 2 - 0.3, p.z));
+  p.perch = c; p.h = coverTop(c); p.vx = p.vz = 0; p.dashTimer = 0;
+  spawnFct('OBEN!', p.x, 2.8, p.z, '#d8dde6', 15);
+}
+
+// Beine. mx/mz: Laufrichtung (normiert)
+export function legRoute(type, mx, mz, api) {
+  const p = state.player;
+  const dash = (speed, time) => { p.dashVx = mx * speed; p.dashVz = mz * speed; p.dashTimer = time; };
+
+  if (type === 'fire') {
+    sfx.fire();
+    const edge = 17 - 2.6;
+    const wall = Math.abs(p.z) > edge && Math.abs(mx) > 0.4 ? 'z' : Math.abs(p.x) > edge && Math.abs(mz) > 0.4 ? 'x' : null;
+    if (wall) {
+      // Wandlauf: an der Wand entlang, hoch über den Nahkämpfern
+      p[wall] = Math.sign(p[wall]) * 16.2;
+      p.dashVx = wall === 'z' ? Math.sign(mx) * 19 : 0; p.dashVz = wall === 'x' ? Math.sign(mz) * 19 : 0;
+      p.dashTimer = p.leapT = p.leapMax = 0.6;
+      spawnFct('WANDLAUF!', p.x, 3.2, p.z, '#ffb347', 16);
+    } else dash(22, 0.34); // am Boden bleiben, hoch geht es nur an der Wand
+    state.trails.push({ t: p.dashTimer, next: 0 });
+  } else if (type === 'electric') {
+    sfx.electric(); dash(32, 0.22); p.slide = 0.3;
+    const hit = new Set();
+    state.trails.push({ t: 0.22, hit, kind: 'electric' });
+  } else if (type === 'water') {
+    sfx.hover();
+    p.glideKind = 'glide'; p.glideT = p.glideMax = 1.05; p.glideDx = mx; p.glideDz = mz; p.dashTimer = 0; p.perch = null;
+  } else if (type === 'gas') {
+    // Senkrecht hoch und kurz in der Luft stehen; unten bleibt eine Nebelwand zurück
+    sfx.smoke(); sfx.hover(); smokeWall(p.x, p.z); ring(p.x, p.z, 1.6, state.currentEval.colorHex);
+    p.glideKind = 'hover'; p.glideT = p.glideMax = 1.5; p.dashTimer = 0; p.perch = null;
+  } else if (type === 'structure') {
+    sfx.crack(); dash(14, 0.45); p.leapT = p.leapMax = 0.45; p.slam = 1;
+  } else {
+    sfx.ping();
+    // Ein Prisma in Laufrichtung dient als Anker, sonst die nächste Wand oder Deckung
+    const prism = state.constructs.filter(c => c.kind === 'prism' && !c.returning)
+      .filter(c => ((c.x - p.x) * mx + (c.z - p.z) * mz) / (Math.hypot(c.x - p.x, c.z - p.z) || 1) > 0.7)
+      .sort((a, b) => Math.hypot(b.x - p.x, b.z - p.z) - Math.hypot(a.x - p.x, a.z - p.z))[0];
+    const d = prism ? Math.hypot(prism.x - p.x, prism.z - p.z) : 0;
+    if (prism && d > 11.5) {
+      // Netz überspannt: Faden reißt, ungebremster Sturz
+      dynamicGroup.remove(prism.mesh); state.constructs.splice(state.constructs.indexOf(prism), 1);
+      p.stunTimer = 0.7; spawnFct('NETZ GERISSEN!', p.x, 2.8, p.z, '#f87171', 16);
+    } else if (prism && d > 2) {
+      pullTo(prism.x, prism.z);
+    } else {
+      const a = threadAnchor(mx, mz);
+      pullTo(a.x, a.z);
+    }
+  }
+}
+
+// Erster Halt in Schussrichtung: Deckung oder Arenawand
+export function threadAnchor(mx, mz) {
+  const p = state.player, lim = 17 - p.r;
+  let x = p.x, z = p.z;
+  for (let l = 0; l < 48; l += 0.25) {
+    const nx = p.x + mx * l, nz = p.z + mz * l;
+    if (Math.abs(nx) > lim || Math.abs(nz) > lim) break;
+    // Deckung, an der man gerade lehnt, sperrt nur, wenn man in sie hinein zielt
+    if (state.covers.some(c => c.alive && c !== p.perch && Math.abs(nx - c.x) < c.w / 2 + p.r && Math.abs(nz - c.z) < c.d / 2 + p.r
+      && Math.hypot(nx - c.x, nz - c.z) < Math.hypot(p.x - c.x, p.z - c.z) + (Math.abs(p.x - c.x) < c.w / 2 + p.r && Math.abs(p.z - c.z) < c.d / 2 + p.r ? 0 : 99))) break;
+    x = nx; z = nz;
+  }
+  return { x, z };
+}
+
+function pullTo(x, z) {
+  const p = state.player, dx = x - p.x, dz = z - p.z, d = Math.hypot(dx, dz);
+  if (d < 0.3) return;
+  const t = Math.max(0.12, d / 36);
+  p.dashVx = dx / t; p.dashVz = dz / t; p.dashTimer = t; p.pulling = true;
+  p.dodgeFloor = Math.max(0, t - 0.25); // Ausweichen nur am Anfang, nicht den ganzen Zug
+  // Auf eine Laderampe zieht dich der Faden hinauf
+  if (groundY(x, z) - (p.h || 0) > 0.45) p.leapT = p.leapMax = t;
+  const line = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.07, 1), flat(0xfbbf24, 0.95));
+  line.rotation.y = Math.atan2(dx, dz);
+  const place = () => {
+    const rest = Math.hypot(x - p.x, z - p.z);
+    line.scale.set(1, 1, Math.max(0.05, rest)); line.position.set((p.x + x) / 2, 1.3 + (p.h || 0), (p.z + z) / 2);
+  };
+  place();
+  addEffect(line, t, place, false);
+}
+
+// Arme. api: { damage(en, dmg, kind, kx, kz, label), stun(en, t), pushCover() }
+export function armRoute(type, api) {
+  const p = state.player, fx_ = Math.sin(p.angle), fz = Math.cos(p.angle), power = p.mods.damageMult;
+  const recoil = (speed) => { p.dashVx = -fx_ * speed; p.dashVz = -fz * speed; p.dashTimer = 0.16; };
+
+  if (type === 'fire') {
+    sfx.fire(); ring(p.x, p.z, 4, 0xff7a22);
+    around(p.x, p.z, 4, (en, nx, nz) => api.damage(en, 12 * power, 'fire', nx * 12, nz * 12, 'ABSTOSS'));
+    recoil(18);
+  } else if (type === 'electric') {
+    sfx.electric(); ring(p.x, p.z, 4.2, 0xfbbf24);
+    around(p.x, p.z, 4.2, en => { api.damage(en, 10 * power, 'electric', 0, 0, ''); api.stun(en, 0.9); });
+  } else if (type === 'water' || type === 'thread') {
+    // Ziel in Blickrichtung heranziehen
+    const target = [...state.enemies].filter(en => ((en.x - p.x) * fx_ + (en.z - p.z) * fz) / (Math.hypot(en.x - p.x, en.z - p.z) || 1) > 0.6)
+      .sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z))[0];
+    const color = type === 'water' ? 0x22d3ee : 0xfbbf24;
+    const reach = target ? Math.min(10, Math.hypot(target.x - p.x, target.z - p.z)) : 7;
+    const line = new THREE.Mesh(new THREE.BoxGeometry(type === 'water' ? 0.3 : 0.08, 0.08, reach), flat(color, 0.9));
+    line.position.set(p.x + fx_ * reach / 2, 1.2, p.z + fz * reach / 2); line.rotation.y = p.angle;
+    addEffect(line, 0.22);
+    if (type === 'water') sfx.water(); else sfx.snap();
+    if (target && Math.hypot(target.x - p.x, target.z - p.z) < 10) {
+      const d = Math.hypot(target.x - p.x, target.z - p.z), pull = Math.max(0, d - 2.4) * 10;
+      api.damage(target, 10 * power, type === 'water' ? 'water' : 'mind', 0, 0, 'HERAN!');
+      if (target.type !== 'dummy' && target.type !== 'armorDummy') { target.kx = -(target.x - p.x) / d * pull; target.kz = -(target.z - p.z) / d * pull; }
+      api.stun(target, type === 'thread' ? 1.1 : 0.6);
+    }
+  } else if (type === 'gas') {
+    sfx.smoke(); smokeWall(p.x + fx_ * 1.5, p.z + fz * 1.5, 2.8, 3.2); recoil(24);
+  } else {
+    const hold = state.covers.find(c => c.alive && c !== p.perch && Math.hypot(Math.max(0, Math.abs(p.x + fx_ * 1.2 - c.x) - c.w / 2), Math.max(0, Math.abs(p.z + fz * 1.2 - c.z) - c.d / 2)) < 0.7);
+    if (hold) {
+      sfx.metal(); climbOnto(hold);
+      return;
+    }
+    sfx.metal(); ring(p.x + fx_ * 1.8, p.z + fz * 1.8, 2.6, 0xd8dde6);
+    around(p.x + fx_ * 1.8, p.z + fz * 1.8, 2.4, (en, nx, nz) => {
+      api.damage(en, 16 * power, 'normal', fx_ * 8, fz * 8, 'DECKUNG GEBROCHEN!'); api.stun(en, 1.2);
+    });
+  }
+}
+
+export function updateRouting(dt, api) {
+  const p = state.player;
+  if (p.armCd > 0) p.armCd -= dt;
+  if (p.noBlockT > 0) p.noBlockT -= dt;
+  if (p.glideT > 0) {
+    p.glideT -= dt;
+    // Nicht in einem Container landen: so lange weitersegeln, bis der Boden frei ist
+    const under = state.covers.find(c => c.alive && Math.abs(p.x - c.x) < c.w / 2 + p.r && Math.abs(p.z - c.z) < c.d / 2 + p.r);
+    if (under && p.glideT < 0.25) {
+      p.glideOver = (p.glideOver || 0) + dt;
+      if (p.glideOver < 1) p.glideT = 0.25;
+      else { p.glideT = 0; climbOnto(under); }
+    }
+    if (p.glideT <= 0) { p.glideT = 0; p.glideOver = 0; ring(p.x, p.z, 1.4, state.currentEval.colorHex); }
+    if (p.glideKind === 'hover') {
+      // Schnell hochsteigen, oben kurz schweben, weich landen
+      const up = Math.min(1, (p.glideMax - p.glideT) / 0.35), down = Math.min(1, p.glideT / 0.4);
+      const rise = Math.max(0, Math.min(1 - (1 - up) * (1 - up), down * down * (3 - 2 * down)));
+      const height = under ? Math.max(3.4, coverTop(under) + 1.4) : 3.4;
+      p.glideLift = (p.glideLift || 0) + (height * rise + Math.sin(p.glideT * 6) * 0.08 * rise - (p.glideLift || 0)) * Math.min(1, dt * 14);
+      playerGroup.position.y = (p.h || 0) + p.glideLift;
+      if (Math.random() < dt * 30 && api.burst) api.burst(p.x, p.glideLift - 0.1, p.z, state.currentEval.colorHex, 1, 1, 0.35, -1.5);
+    } else {
+      const rise = Math.max(0, Math.min(1, (p.glideMax - p.glideT) / 0.25, p.glideT / 0.3));
+      // Über Containern höher steigen
+      p.glideLift = (p.glideLift || 0) + (((under ? coverTop(under) + 0.5 : 1.5) * rise) - (p.glideLift || 0)) * Math.min(1, dt * 10);
+      playerGroup.position.y = (p.h || 0) + p.glideLift;
+      if (Math.random() < dt * 30 && api.burst) api.burst(p.x, p.glideLift + 0.6, p.z, state.currentEval.colorHex, 1, 1, 0.35, 0.3);
+    }
+  } else p.glideLift = 0;
+
+  for (let i = state.smokes.length - 1; i >= 0; i--) {
+    state.smokes[i].life -= dt;
+    if (state.smokes[i].life <= 0) state.smokes.splice(i, 1);
+  }
+
+  for (let i = state.trails.length - 1; i >= 0; i--) {
+    const t = state.trails[i]; t.t -= dt;
+    if (t.kind === 'electric') {
+      around(p.x, p.z, 1.3, en => { if (!t.hit.has(en)) { t.hit.add(en); api.damage(en, 18 * p.mods.damageMult, 'electric', 0, 0, 'DURCHSCHLAG'); } });
+      state.puddles.forEach(pd => { if (Math.hypot(p.x - pd.x, p.z - pd.z) < pd.r) api.shockPuddle(pd); });
+      if (t.t <= 0) state.trails.splice(i, 1);
+    } else {
+      // Feuerspur: brennende Flecken, die 2 Sekunden Schaden machen
+      t.next -= dt;
+      if (t.t > 0 && t.next <= 0) {
+        t.next = 0.06;
+        const x = p.x, z = p.z, g = new THREE.Group(); g.position.set(x, 0.3, z);
+        g.add(flame(0.7));
+        let tick = 0.1;
+        addEffect(g, 1.8, (k, step) => {
+          tick -= step;
+          if (tick <= 0) { tick = 0.5; around(x, z, 0.8, en => api.damage(en, 4 * p.mods.damageMult, 'fire', 0, 0, '')); }
+        });
+      }
+      if (t.t <= 0) state.trails.splice(i, 1);
+    }
+  }
+
+  // Sprungbogen
+  if (p.leapT > 0) {
+    p.leapT -= dt;
+    if (p.leapT <= 0 && routeOf(state.currentEval).legs === 'structure') {
+      const under = state.covers.find(c => c.alive && Math.abs(p.x - c.x) < c.w / 2 && Math.abs(p.z - c.z) < c.d / 2);
+      if (under) climbOnto(under);
+    }
+    playerGroup.position.y = (p.h || 0) + Math.sin(Math.PI * (1 - Math.max(0, p.leapT) / p.leapMax)) * 2.6;
+    if (p.leapT <= 0 && p.slam) {
+      p.slam = 0; sfx.crack(); ring(p.x, p.z, 3, 0xd8dde6); state.shakeIntensity = Math.max(state.shakeIntensity, 0.6);
+      around(p.x, p.z, 3, (en, nx, nz) => api.damage(en, 20 * p.mods.damageMult, 'normal', nx * 9, nz * 9, 'AUFSCHLAG'));
+    }
+  }
+}

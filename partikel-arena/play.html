@@ -1,0 +1,767 @@
+
+  <title>Partikelverse</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Bangers&family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
+  <style>
+:root { color-scheme: dark; }
+* { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+input, textarea, select { user-select: text; -webkit-user-select: text; }
+html, body {
+  margin: 0; padding: 0; width: 100%; height: 100%;
+  overflow: hidden; background: #070b12;
+  font-family: 'Inter', system-ui, sans-serif; color: #f1f5f9;
+}
+.mono { font-family: 'JetBrains Mono', ui-monospace, monospace; }
+
+#gameCanvasWrap {
+  position: fixed; inset: 0; width: 100%; height: 100%; overflow: hidden;
+  touch-action: none;
+}
+#gameCanvasWrap canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+
+/* Floating Combat Texts */
+#fctLayer {
+  position: fixed; inset: 0; pointer-events: none; overflow: hidden; z-index: 25;
+}
+.fct {
+  position: absolute; font-weight: 900; letter-spacing: 0.03em;
+  text-shadow: 0 2px 10px rgba(0,0,0,0.95), 0 0 16px currentColor;
+  transform: translate(-50%, -50%);
+  white-space: nowrap; will-change: transform, opacity;
+  font-size: 14px;
+}
+
+/* Stage Banner */
+#stageBanner {
+  position: fixed; top: 18%; left: 50%; transform: translate(-50%, -20px) scale(0.92);
+  z-index: 45; pointer-events: none; opacity: 0;
+  transition: all 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+}
+#stageBanner.show { opacity: 1; transform: translate(-50%, 0) scale(1); }
+
+/* Glass Panels */
+.glass {
+  background: rgba(9, 14, 24, 0.80);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  box-shadow: 0 8px 32px rgba(0,0,0,0.45);
+}
+.glass-strong {
+  background: rgba(7, 11, 20, 0.93);
+  backdrop-filter: blur(14px);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  box-shadow: 0 18px 50px rgba(0,0,0,0.68);
+}
+.hud-bar-bg {
+  background: rgba(15, 23, 42, 0.9);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  overflow: hidden;
+}
+.keycap {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 22px; height: 20px; padding: 0 5px;
+  border-radius: 5px; font-size: 10px; font-weight: 800;
+  background: rgba(30, 41, 59, 0.95);
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  color: #e2e8f0;
+  box-shadow: 0 2px 0 rgba(0,0,0,0.6);
+}
+.mode-pill { transition: all 0.14s ease; }
+.mode-pill.active {
+  background: linear-gradient(135deg, rgba(56,189,248,0.32), rgba(14,165,233,0.18));
+  border-color: #38bdf8; color: #fff;
+  box-shadow: 0 0 14px rgba(56,189,248,0.35);
+}
+.char-card { transition: all 0.16s ease; cursor: pointer; }
+.char-card:hover { transform: translateY(-2px); border-color: rgba(255,255,255,0.45); }
+.char-card.selected {
+  transform: translateY(-2px);
+  box-shadow: 0 0 0 2px var(--c-accent, #38bdf8), 0 10px 28px rgba(0,0,0,0.55);
+  background: rgba(15, 23, 42, 0.94);
+}
+.action-btn { transition: all 0.12s ease; }
+.action-btn.lit {
+  border-color: #38bdf8;
+  box-shadow: 0 0 12px rgba(56,189,248,0.4);
+  transform: translateY(-1px);
+}
+.action-btn.locked {
+  opacity: 0.45; border-style: dashed; border-color: #475569;
+}
+
+/* Sliders */
+input[type="range"] {
+  -webkit-appearance: none; appearance: none; width: 100%; height: 6px;
+  border-radius: 999px; background: #1e293b; border: 1px solid #334155; outline: none;
+}
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none; width: 16px; height: 16px;
+  border-radius: 50%; background: #38bdf8; border: 2px solid #070b12;
+  cursor: pointer; box-shadow: 0 0 10px rgba(56,189,248,0.7);
+}
+
+/* SVG Body Zones */
+.svg-zone { cursor: pointer; transition: all 0.15s ease; }
+.svg-zone:hover { stroke: #ffffff; stroke-width: 2.2; }
+.svg-zone.focused { fill: #25344d; stroke: #38bdf8; stroke-width: 2.4; }
+
+/* Mobile Dual-Stick Controls */
+.touch-area { touch-action: none; }
+.joy-base {
+  width: 122px; height: 122px; border-radius: 999px;
+  background: rgba(15, 23, 42, 0.56);
+  border: 2px solid rgba(56, 189, 248, 0.45);
+  box-shadow: inset 0 0 22px rgba(0,0,0,0.6), 0 6px 24px rgba(0,0,0,0.45);
+  position: relative; touch-action: none;
+}
+.joy-knob {
+  width: 48px; height: 48px; border-radius: 999px;
+  background: radial-gradient(circle at 35% 35%, #7dd3fc, #0284c7);
+  border: 2px solid #e0f2fe;
+  box-shadow: 0 0 16px rgba(56,189,248,0.75);
+  position: absolute; left: 50%; top: 50%;
+  transform: translate(-50%, -50%); pointer-events: none;
+}
+.aim-base {
+  width: 112px; height: 112px; border-radius: 999px;
+  background: rgba(34, 18, 12, 0.62);
+  border: 2.5px solid rgba(251, 146, 60, 0.78);
+  box-shadow: inset 0 0 20px rgba(0,0,0,0.65), 0 0 22px rgba(251,146,60,0.3);
+  position: relative; touch-action: none;
+}
+.aim-knob {
+  width: 50px; height: 50px; border-radius: 999px;
+  background: radial-gradient(circle at 35% 35%, #fdba74, #ea580c);
+  border: 2px solid #ffedd5;
+  box-shadow: 0 0 18px rgba(251,146,60,0.8);
+  position: absolute; left: 50%; top: 50%;
+  transform: translate(-50%, -50%); pointer-events: none;
+  display: grid; place-items: center; font-size: 18px;
+}
+.mob-btn {
+  width: 56px; height: 56px; border-radius: 999px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  background: rgba(15, 23, 42, 0.82);
+  border: 2px solid rgba(148, 163, 184, 0.45);
+  color: #f8fafc; font-weight: 800; font-size: 9.5px;
+  box-shadow: 0 6px 18px rgba(0,0,0,0.5);
+  touch-action: none; cursor: pointer;
+}
+.mob-btn:active { transform: scale(0.92); }
+.mob-btn.locked { opacity: 0.38; border-style: dashed; }
+
+/* Toast */
+#toast {
+  position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%) translateY(14px);
+  z-index: 999; opacity: 0; pointer-events: none; transition: all 0.2s ease;
+}
+#toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+/* Sealed Chamber Pulse */
+@keyframes chamberPulse {
+  0%, 100% { box-shadow: 0 0 24px rgba(56,189,248,0.12), inset 0 0 30px rgba(56,189,248,0.08); }
+  50% { box-shadow: 0 0 42px rgba(56,189,248,0.28), inset 0 0 44px rgba(56,189,248,0.16); }
+}
+.sealed-orb { animation: chamberPulse 2.8s ease-in-out infinite; }
+
+/* ===== Comic-Stil ===== */
+body { background: #2a2530; }
+#gameCanvasWrap::after {
+  content: ''; position: absolute; inset: 0; pointer-events: none;
+  background: repeating-conic-gradient(from 0deg at 50% 50%,
+    rgba(14,10,14,0.55) 0deg 0.25deg, transparent 0.25deg 3.1deg,
+    rgba(14,10,14,0.35) 3.1deg 3.25deg, transparent 3.25deg 7.3deg);
+  -webkit-mask-image: radial-gradient(ellipse at center, transparent 52%, #000 92%);
+  mask-image: radial-gradient(ellipse at center, transparent 52%, #000 92%);
+}
+.glass, .glass-strong {
+  background: rgba(45, 39, 38, 0.92);
+  border: 3px solid #0f0b0e !important;
+  box-shadow: inset 0 0 0 1px rgba(255,170,90,0.35), 5px 5px 0 rgba(10,7,10,0.75);
+  backdrop-filter: none;
+}
+h1, h2, #stageBannerTitle, #endTitle, #edStepTitle, .fct {
+  font-family: 'Bangers', 'Inter', system-ui, sans-serif; letter-spacing: 0.05em;
+}
+h1 { color: #ffb347 !important; -webkit-text-stroke: 5px #0f0b0e; paint-order: stroke fill; }
+.fct { font-weight: 400; -webkit-text-stroke: 4px #0f0b0e; paint-order: stroke fill; text-shadow: 3px 3px 0 #0f0b0e; zoom: 1; }
+.hud-bar-bg { border: 2px solid #0f0b0e; background: #221d20; }
+#hudHpFill { background: linear-gradient(90deg, #e8431f, #ffb02e); }
+#hudPoolFill { background: linear-gradient(90deg, #2fb8d6, #b8fbff); }
+.mob-btn, .joy-base, .aim-base, .joy-knob, .aim-knob, #mobStanceBtn, .action-btn, .char-card, #btnStart {
+  border: 3px solid #0f0b0e !important;
+}
+.mob-btn, .joy-base, .aim-base { box-shadow: 0 0 0 2px rgba(255,160,70,0.6), 4px 4px 0 rgba(10,7,10,0.7); }
+.joy-knob { background: radial-gradient(circle at 35% 35%, #d5fdff, #2fb8d6); }
+.aim-knob { background: radial-gradient(circle at 35% 35%, #ffd45a, #ff6a1a); }
+.mode-pill.active { background: #ff7a22; border-color: #0f0b0e; color: #150d0a; box-shadow: 3px 3px 0 #0f0b0e; }
+
+/* ===== HUD ===== */
+#playerHp { position: absolute; width: 76px; transform: translate(-50%, -100%); text-align: center; pointer-events: none; }
+#hudHpText { font-size: 10px; font-weight: 700; color: #fff; text-shadow: 0 0 3px #000, 1px 1px 0 #000; }
+#poolBar { position: absolute; left: 50%; transform: translateX(-50%); width: min(320px, 72vw); bottom: calc(100px + env(safe-area-inset-bottom, 0px)); pointer-events: none; text-shadow: 1px 1px 0 #000, 0 0 4px #000; }
+#hud.touch #poolBar { bottom: calc(212px + env(safe-area-inset-bottom, 0px)); }
+
+@media (max-width: 640px), (max-height: 520px) {
+  #hudLeft { width: 10.5rem; top: 8px; left: 8px; }
+  #hudTop { top: 8px; right: 8px; max-width: calc(100vw - 12rem); gap: 4px; }
+  #hudTop button { padding: 4px 7px; font-size: 10px; border-width: 2px !important; box-shadow: 2px 2px 0 #0f0b0e; }
+  #trainToolbar { top: 92px; }
+}
+@media (max-height: 520px) {
+  .joy-base { width: 104px; height: 104px; }
+  .aim-base { width: 100px; height: 100px; }
+  #hud.touch #poolBar { bottom: calc(8px + env(safe-area-inset-bottom, 0px)); width: min(220px, 28vw); }
+}
+#toast { max-width: calc(100vw - 24px); width: max-content; text-align: center; bottom: 150px; }
+@media (max-width: 640px) { #toast { bottom: 260px; } }
+
+.noparts { opacity: .35; filter: grayscale(1); }
+
+/* ===== Startmenü ===== */
+.menu-screen { position: absolute; inset: 0; padding: calc(12px + env(safe-area-inset-top, 0px)) 14px calc(12px + env(safe-area-inset-bottom, 0px)); }
+.menu-logo { font-size: clamp(44px, 11vw, 92px); line-height: 1; margin: 4vh 0 0; }
+.menu-sub { font-weight: 800; font-size: 12px; letter-spacing: 0.3em; text-transform: uppercase; color: #e2e8f0; text-shadow: 2px 2px 0 #0f0b0e; }
+.menu-heading { font-size: 22px; line-height: 1.1; color: #fff; margin: 0; text-shadow: 2px 2px 0 #0f0b0e; }
+.menu-primary { width: 100%; max-width: 280px; padding: 12px 24px; border-radius: 14px; font-weight: 900; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase;
+  color: #150d0a; background: linear-gradient(180deg, #ffb347, #ff6a1a); border: 3px solid #0f0b0e; box-shadow: 4px 4px 0 rgba(10,7,10,0.75); }
+.menu-small { white-space: nowrap; padding: 7px 12px; border-radius: 10px; font-weight: 800; font-size: 11px; background: rgba(45,39,38,0.94); border: 3px solid #0f0b0e; color: #e2e8f0; }
+.menu-small.text-amber-300 { color: #fcd34d; }
+.menu-small.text-violet-300 { color: #c4b5fd; }
+.menu-primary:active, .menu-small:active { transform: scale(0.96); }
+#menuMode > div > button:active { transform: scale(0.97); }
+@media (max-height: 520px) { .menu-logo { margin-top: 0; font-size: 56px; } .menu-heading { font-size: 19px; } .menu-primary { padding: 9px 24px; } }
+
+/* Blende beim Arenawechsel */
+#fade { position: fixed; inset: 0; background: #05070b; opacity: 0; pointer-events: none; z-index: 28; transition: opacity 0.6s ease; }
+#fade.on { opacity: 1; transition: none; }
+</style>
+<script>document.addEventListener("contextmenu", e => e.preventDefault());</script>
+
+
+  <!-- 3D Arena Canvas Container -->
+  <div id="gameCanvasWrap"></div>
+  <!-- Floating Combat Texts -->
+  <div id="fctLayer"></div>
+  <div id="fade"></div>
+
+  <!-- Stage Level-Up Banner -->
+  <div id="stageBanner" class="glass-strong rounded-2xl px-6 py-3 border border-sky-400/70 text-center">
+    <div id="stageBannerSub" class="text-[10px] font-extrabold uppercase tracking-[0.25em] text-sky-400">Partikel-Evolution</div>
+    <div id="stageBannerTitle" class="text-xl sm:text-2xl font-black text-white">STUFE 2: FORMUNG!</div>
+  </div>
+
+  <!-- Error Fallback -->
+  <div id="loadError" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-slate-950 p-6">
+    <div class="glass-strong rounded-2xl p-6 max-w-md text-center">
+      <h2 class="text-xl font-black text-rose-400 mb-2">Three.js konnte nicht geladen werden</h2>
+      <p class="text-sm text-slate-300">Bitte prüfe deine Internetverbindung (cdnjs) oder starte über den Live-Server.</p>
+    </div>
+  </div>
+
+  <!-- ================================================================ -->
+  <!-- IN-GAME HUD                                                      -->
+  <!-- ================================================================ -->
+  <div id="hud" class="hidden fixed inset-0 pointer-events-none z-30">
+    <!-- Oben links: nur Erfahrung und Welle -->
+    <div id="hudLeft" class="absolute top-3 left-3 flex flex-col gap-1 w-48 sm:w-60">
+      <div class="glass rounded-xl px-2.5 py-2">
+        <div class="flex items-center justify-between text-[10px] font-extrabold mb-1">
+          <span id="hudStageBadge" class="text-amber-300">Stufe 1 · Erwachen</span>
+          <span id="hudResText" class="mono text-slate-400">0%</span>
+        </div>
+        <div class="hud-bar-bg h-2.5 rounded-full">
+          <div id="hudResFill" class="h-full bg-gradient-to-r from-amber-400 to-sky-400 transition-all duration-150" style="width:0%"></div>
+        </div>
+        <div class="flex items-center justify-between text-[10px] font-bold mt-1 text-slate-300">
+          <span id="hudWaveBadge" class="text-sky-300">Welle 1/4</span>
+          <span id="hudEnemyText" class="text-amber-300">Gegner: 2</span>
+        </div>
+        <div id="hudDpsRow" class="hidden text-[10px] font-bold text-slate-300">Treffer: <span id="hudLastHit" class="mono text-sky-300">—</span> · DPS: <span id="hudDps" class="mono text-amber-300">0</span></div>
+        <div id="hudBadges" class="flex flex-wrap gap-1 mt-1"></div>
+      </div>
+    </div>
+
+    <!-- HP schwebt über der Spielfigur -->
+    <div id="playerHp">
+      <div class="hud-bar-bg h-2.5 rounded-full"><div id="hudHpFill" class="h-full" style="width:100%"></div></div>
+      <div id="hudHpText" class="mono">100</div>
+    </div>
+
+    <!-- Partikel-Pool unten in der Mitte -->
+    <div id="poolBar">
+      <div class="flex justify-between text-[10px] font-black text-slate-100 mb-0.5"><span>PARTIKEL</span><span id="hudPoolText">100%</span></div>
+      <div class="hud-bar-bg h-3.5 rounded-full relative overflow-hidden">
+        <div id="hudPoolFill" class="h-full transition-all duration-75" style="width:100%"></div>
+        <div id="hudBoundFill" class="absolute top-0 right-0 h-full bg-amber-400/70" style="width:0%"></div>
+      </div>
+    </div>
+
+    <!-- Training Mode Quick Toolbar (Top Center) -->
+    <div id="trainToolbar" class="hidden absolute top-3 left-1/2 -translate-x-1/2 z-30 pointer-events-auto">
+      <div class="glass rounded-xl p-1 flex flex-wrap items-center justify-center gap-1 max-w-[92vw]">
+        <button data-setstage="1" class="tr-st-btn px-2 py-1 rounded-lg text-[10px] font-extrabold bg-sky-500 text-slate-950">Stufe 1</button>
+        <button data-setstage="2" class="tr-st-btn px-2 py-1 rounded-lg text-[10px] font-bold bg-slate-800 text-slate-300 hover:text-white">Stufe 2</button>
+        <button data-setstage="3" class="tr-st-btn px-2 py-1 rounded-lg text-[10px] font-bold bg-slate-800 text-slate-300 hover:text-white">Stufe 3</button>
+        <button data-setstage="4" class="tr-st-btn px-2 py-1 rounded-lg text-[10px] font-bold bg-slate-800 text-slate-300 hover:text-white">Stufe 4</button>
+        <span class="text-slate-600 px-0.5">|</span>
+        <button id="btnTrainTattoo" class="px-2 py-1 rounded-lg text-[10px] font-extrabold bg-amber-500/25 border border-amber-400/60 text-amber-300 hover:bg-amber-500/35">Tätowierer</button>
+        <button id="btnTrainRespawn" class="px-2 py-1 rounded-lg text-[10px] font-bold bg-slate-800 text-emerald-300 hover:bg-slate-700">Gegner neu</button>
+      </div>
+    </div>
+
+    <!-- Top Right: Device, Camera, Audio, Editor, Menu -->
+    <div id="hudTop" class="absolute top-3 right-3 flex flex-wrap justify-end gap-1.5 pointer-events-auto max-w-[46vw]">
+      <button id="btnHudDevice" class="glass rounded-lg px-2.5 py-1.5 text-[11px] font-extrabold text-amber-300 hover:border-amber-400 transition">🖥️ Desktop</button>
+      <button id="btnCamToggle" class="glass rounded-lg px-2.5 py-1.5 text-[11px] font-bold text-sky-300 hover:text-white transition">Alienation 44°</button>
+      <button id="btnAudioToggle" class="glass rounded-lg px-2.5 py-1.5 text-[11px] font-bold text-slate-200 transition" title="Ton: Musik und Effekte, nur Effekte, aus">🔊</button>
+      <button id="btnHudEditor" class="glass rounded-lg px-2.5 py-1.5 text-[11px] font-bold text-violet-300 hover:border-violet-400 transition">🧬 Editor</button>
+      <button id="btnMenuToggle" class="glass rounded-lg px-2.5 py-1.5 text-[11px] font-bold text-slate-200 transition">Menü</button>
+    </div>
+
+    <!-- DESKTOP Bottom Center -->
+    <div id="desktopBottomHud" class="absolute bottom-3 left-1/2 -translate-x-1/2 flex flex-col items-center gap-1.5 pointer-events-auto max-w-[96vw]">
+      <div class="glass rounded-xl p-1 flex items-center gap-1">
+        <button data-stance="0" class="mode-pill rounded-lg px-2.5 py-1 text-[11px] font-extrabold border border-transparent text-slate-400 flex items-center gap-1">
+          <span class="keycap">1</span> KERN
+        </button>
+        <button data-stance="1" class="mode-pill active rounded-lg px-2.5 py-1 text-[11px] font-extrabold border border-transparent text-slate-200 flex items-center gap-1">
+          <span class="keycap">2</span> BALANCE
+        </button>
+        <button data-stance="2" class="mode-pill rounded-lg px-2.5 py-1 text-[11px] font-extrabold border border-transparent text-slate-400 flex items-center gap-1">
+          <span class="keycap">3</span> ÜBERZUG
+        </button>
+        <span id="stanceDelayBadge" class="text-[9px] font-bold text-slate-400 px-1.5 hidden sm:inline">0.45s</span>
+      </div>
+
+      <div class="glass rounded-xl px-2.5 py-1.5 flex items-center gap-2 text-[10px] font-bold text-slate-300">
+        <div id="actLmb" class="action-btn flex items-center gap-1.5 px-2 py-1 rounded-lg border border-slate-700/70 bg-slate-900/60">
+          <span class="keycap">LMB</span><span id="lblLmb">Angriff</span>
+        </div>
+        <div id="actRmb" class="action-btn locked flex items-center gap-1.5 px-2 py-1 rounded-lg border border-slate-700/70 bg-slate-900/60">
+          <span class="keycap">RMB/E</span><span id="lblRmb">Konstrukt</span><span id="lockRmb" class="text-[8px] px-1 rounded bg-slate-800 text-amber-300">St.3</span>
+        </div>
+        <div id="actDash" class="action-btn flex items-center gap-1.5 px-2 py-1 rounded-lg border border-slate-700/70 bg-slate-900/60">
+          <span class="keycap">SPACE</span><span id="lblDash">Routing</span> <span class="keycap">C</span><span id="lblArm">Arm</span>
+        </div>
+        <div id="actSym" style="display:none" class="action-btn flex items-center gap-1.5 px-2 py-1 rounded-lg border border-emerald-400/70 bg-slate-900/60">
+          <span class="keycap">V</span><span>Symbiose</span>
+        </div>
+        <div id="actRec" class="action-btn locked flex items-center gap-1.5 px-2 py-1 rounded-lg border border-slate-700/70 bg-slate-900/60">
+          <span class="keycap">R</span><span id="lblRec">Recycling</span><span id="lockRec" class="text-[8px] px-1 rounded bg-slate-800 text-amber-300">St.2</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- MOBILE Dual-Stick Touch HUD -->
+    <div id="mobileControls" class="hidden fixed inset-0 pointer-events-none touch-area z-30">
+      <div class="absolute bottom-5 left-5 pointer-events-auto">
+        <div id="moveJoyBase" class="joy-base">
+          <div id="moveJoyKnob" class="joy-knob"></div>
+        </div>
+      </div>
+
+      <div class="absolute bottom-4 right-4 pointer-events-auto flex flex-col items-end gap-2">
+        <div class="flex items-center gap-2">
+        <button id="mobStanceBtn" class="px-3.5 py-1.5 rounded-full text-xs font-black bg-amber-500/30 border-2 border-amber-400 text-white shadow-lg touch-area">
+          BAL
+        </button>
+          <button id="mobSymBtn" style="display:none" class="mob-btn border-emerald-300"><span class="text-base leading-none">✦</span><span id="mobSymLbl">FUSION</span></button>
+          <button id="mobArmBtn" class="mob-btn border-orange-400/75"><span class="text-base leading-none">✊</span><span id="mobArmLbl">ARM</span></button>
+          <button id="mobBlockBtn" class="mob-btn border-lime-400/75"><span class="text-base leading-none">🛡</span><span>BLOCK</span></button>
+        </div>
+
+        <div class="flex items-end gap-2.5">
+          <div class="flex flex-col gap-2 items-end">
+            <button id="mobRecBtn" class="mob-btn locked relative border-amber-400/75">
+              <span class="text-base leading-none">↺</span>
+              <span>REC</span>
+              <span id="mobRecCount" class="absolute -top-1 -right-1 w-5 h-5 rounded-full bg-amber-400 text-slate-950 font-black text-[10px] flex items-center justify-center">0</span>
+            </button>
+            <div class="flex gap-2">
+              <button id="mobDashBtn" class="mob-btn border-sky-400/75">
+                <span class="text-base leading-none">⚡</span>
+                <span id="mobDashLbl">DASH</span>
+              </button>
+              <button id="mobRmbBtn" class="mob-btn locked border-violet-400/75">
+                <span class="text-base leading-none">◈</span>
+                <span>KONSTR</span>
+              </button>
+            </div>
+          </div>
+
+          <div id="aimJoyBase" class="aim-base">
+            <div id="aimJoyKnob" class="aim-knob">⚔️</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================================================================ -->
+  <!-- START OVERLAY                                                    -->
+  <!-- ================================================================ -->
+  <div id="startOverlay" class="fixed inset-0 z-40 pointer-events-none">
+
+    <!-- 1: Titel -->
+    <div id="menuTitle" class="menu-screen flex flex-col items-center justify-between">
+      <div class="text-center">
+        <h1 class="menu-logo">Partikelverse</h1>
+        <div class="menu-sub">Formen. Kämpfen. Prägen.</div>
+      </div>
+      <div class="flex flex-col items-center gap-2 pointer-events-auto w-full max-w-md">
+        <button id="btnPlay" class="menu-primary">Spielen</button>
+        <div class="flex gap-2">
+          <button id="btnHowTo" class="menu-small">So wird gespielt</button>
+          <button id="btnStartDevice" class="menu-small text-amber-300">🖥️ Desktop</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 2: Spielmodus -->
+    <div id="menuMode" class="menu-screen hidden flex flex-col items-center justify-center gap-4">
+      <h2 class="menu-heading">Was möchtest du spielen?</h2>
+      <div class="grid grid-cols-2 gap-3 w-full max-w-xl pointer-events-auto">
+        <button id="btnModeRun" class="glass rounded-2xl p-4 text-left">
+          <div class="text-2xl mb-1">⚔️</div>
+          <div class="text-base font-black text-white">Mini-Run</div>
+          <div class="text-[11px] text-slate-300 mt-0.5">4 Wellen mit Boss. Du wächst von Stufe 1 bis 4.</div>
+        </button>
+        <button id="btnModeTrain" class="glass rounded-2xl p-4 text-left">
+          <div class="text-2xl mb-1">🎯</div>
+          <div class="text-base font-black text-white">Freies Training</div>
+          <div class="text-[11px] text-slate-300 mt-0.5">Dummies, DPS-Anzeige und Stufen frei wählbar.</div>
+        </button>
+      </div>
+      <button id="btnBackTitle" class="menu-small pointer-events-auto">← Zurück</button>
+    </div>
+
+    <!-- 3: Charakter -->
+    <div id="menuChar" class="menu-screen hidden flex items-center justify-center">
+      <div class="glass-strong rounded-2xl w-full max-w-5xl pointer-events-auto flex flex-col max-h-full">
+        <div class="flex items-center justify-between gap-2 px-3 pt-3">
+          <button id="btnBackMode" class="menu-small">← Zurück</button>
+          <div class="text-center min-w-0">
+            <h2 class="menu-heading">Wähle deinen Charakter</h2>
+            <div id="menuModeLabel" class="text-[10px] font-bold text-sky-300">Mini-Run · 4 Wellen</div>
+          </div>
+          <button id="btnOpenEditor" class="menu-small text-violet-300">+ Erstellen</button>
+        </div>
+        <div class="overflow-y-auto p-3 min-h-0">
+          <div id="charGrid" class="grid grid-cols-2 sm:grid-cols-5 gap-2.5"></div>
+        </div>
+        <div class="px-3 pb-3 flex justify-center">
+          <button id="btnStart" class="menu-primary">Arena starten</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Spielanleitung -->
+    <div id="menuHelp" class="menu-screen hidden flex items-center justify-center">
+      <div class="glass-strong rounded-2xl p-4 w-full max-w-xl max-h-full overflow-y-auto pointer-events-auto text-[12px] leading-relaxed text-slate-200">
+        <h2 class="menu-heading mb-2">So wird gespielt</h2>
+        <p class="mb-2"><strong class="text-lime-300">Partikel:</strong> Alles kostet aus einem Pool. Verbrauchte Partikel bleiben auf dem Feld liegen: lauf darüber, um sie einzusammeln, oder ruf sie mit REC. Konstrukte bleiben gelb gebunden, bis du sie mit REC zurückholst.</p>
+        <p class="mb-2"><strong class="text-lime-300">Angriff:</strong> Tippen = Schlag, halten und loslassen = schwerer Schlag (bricht Deckung). Stick zurück in die Mitte ziehen bricht ab.</p>
+        <p class="mb-2"><strong class="text-lime-300">Dichte:</strong> Niedrig: breite Schläge, schwerer Schlag legt einen Schleier. Hoch: schwerer Schlag wird zum Strahl.</p>
+        <p class="mb-2"><strong class="text-lime-300">Verteidigung:</strong> BLOCK kurz vor dem Treffer = Parade. Violette Ringe sind nicht blockbar. Ein gelber Ring unter dem Gegner ist dein Konterfenster. Treffer von hinten zählen mehr.</p>
+        <p class="mb-2"><strong class="text-lime-300">Bewegung:</strong> DASH lenkt Partikel in die Beine, ARM in die Hände (ab Stufe 2).</p>
+        <p class="mb-2"><strong class="text-violet-300">Konstrukte (ab Stufe 3):</strong> Antippen wirft in Blickrichtung, Ziehen zielt. Dolche und Splitter treffen beim Wurf, Prismen nur beim Zurückziehen, Kreise über Zeit und beim Zurückziehen, der Metall-Cluster beim Aufprall und auf dem Rückweg.</p>
+        <p class="mb-2"><strong class="text-emerald-300">Symbiose (Stufe 4):</strong> FUSION (Taste V) vereint beide Partikelarten zu einem Spezialangriff.</p>
+        <p class="mb-3 text-slate-400">PC: WASD bewegen, Maus halten und loslassen, F Block, C Arm, E Konstrukt, R Recycling, Leertaste Dash.</p>
+        <button id="btnCloseHelp" class="menu-small">← Zurück</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================================================================ -->
+  <!-- 4-STEP BLIND-REVEAL CHARACTER EDITOR                             -->
+  <!-- ================================================================ -->
+  <div id="editorOverlay" class="hidden fixed inset-0 z-40 flex items-center justify-center p-2 sm:p-4 bg-slate-950/88 backdrop-blur-md">
+    <div id="editorShell" class="glass-strong rounded-2xl p-4 sm:p-5 w-full max-w-4xl border border-slate-600/50 max-h-[95vh] overflow-y-auto flex flex-col gap-3">
+
+      <!-- Editor Header & Stepper -->
+      <div class="glass-strong rounded-xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 border border-slate-700/70">
+        <div>
+          <div class="text-[10px] font-extrabold tracking-[0.2em] text-sky-400 uppercase">Partikel-Universum · Blind-Reveal Pipeline</div>
+          <h2 id="edStepTitle" class="text-lg sm:text-xl font-black text-white">Schritt 1: Partikel-Anlagen (Verdeckt)</h2>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <div id="edStepper" class="flex items-center gap-1 text-[10px] font-black"></div>
+          <button id="btnCloseEditor" class="ml-1 px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-800 border border-slate-600 text-slate-200 hover:bg-slate-700">✕ Menü</button>
+        </div>
+      </div>
+
+      <!-- STEP 1: HIDDEN PARTICLE SETUP -->
+      <div id="edStep1" class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+        <div class="lg:col-span-8 flex flex-col gap-3">
+          <div class="rounded-xl bg-slate-900/80 border border-slate-700/70 p-3">
+            <div class="text-[10px] font-black uppercase tracking-wider text-sky-400 mb-2">1. Archetyp &amp; Unterteilung (6 Wege)</div>
+            <div id="edArchGrid" class="grid grid-cols-1 sm:grid-cols-3 gap-1.5 mb-2"></div>
+            <div id="edPathGrid" class="grid grid-cols-1 sm:grid-cols-2 gap-1.5"></div>
+          </div>
+
+          <div class="rounded-xl bg-slate-900/80 border border-slate-700/70 p-3">
+            <div class="text-[10px] font-black uppercase tracking-wider text-sky-400 mb-2">2. Zwei offene Talente &amp; Meisterschaft</div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 mb-2.5">
+              <div>
+                <label class="block text-[10px] font-bold text-sky-300 mb-1">Primär-Talent</label>
+                <select id="edTalent1" class="w-full bg-slate-950 border border-sky-500/60 rounded-lg px-2.5 py-2 text-xs font-bold text-white"></select>
+              </div>
+              <div>
+                <label class="block text-[10px] font-bold text-orange-300 mb-1">Sekundär-Talent</label>
+                <select id="edTalent2" class="w-full bg-slate-950 border border-orange-500/60 rounded-lg px-2.5 py-2 text-xs font-bold text-white"></select>
+              </div>
+            </div>
+            <div>
+              <label class="block text-[10px] font-bold text-slate-400 mb-1">Meisterschaft (Talent-unabhängig)</label>
+              <select id="edMastery" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-2 text-xs font-bold text-white"></select>
+            </div>
+          </div>
+
+          <div class="rounded-xl bg-slate-900/80 border border-slate-700/70 p-3">
+            <div class="flex justify-between text-xs font-bold mb-1">
+              <span class="text-sky-400 uppercase tracking-wider text-[10px] font-black">3. Partikeldichte (Ohne Vorschau)</span>
+              <span id="edDensityVal" class="mono text-sky-300">60%</span>
+            </div>
+            <input id="edDensity" type="range" min="1" max="100" value="60" />
+            <div class="flex justify-between text-[10px] text-slate-400 mt-1">
+              <span>Niedrig (Verteilt / Beweglich)</span>
+              <span>Hoch (Komprimiert / Hart)</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Sealed Chamber (No Spoilers!) -->
+        <div class="lg:col-span-4 rounded-2xl bg-slate-950/90 border border-slate-700/80 p-5 flex flex-col items-center justify-center text-center gap-3 min-h-[260px]">
+          <div class="sealed-orb w-24 h-24 rounded-full border-2 border-dashed border-sky-400/50 flex items-center justify-center text-3xl text-sky-300/80 bg-slate-900/80">⚛</div>
+          <div class="text-xs font-black uppercase tracking-widest text-slate-300">Partikel-Kammer versiegelt</div>
+          <p class="text-[11px] text-slate-400 leading-relaxed">
+            Die 80/20-Evolution berechnet erst beim Auslösen deinen Aggregatzustand, die Bindungshärte und deine geheime Eigenart.
+          </p>
+          <button id="btnEdRandom1" class="w-full py-2 rounded-lg text-xs font-bold bg-slate-800 border border-slate-600 text-slate-200 hover:bg-slate-700">🎲 Zufalls-Anlagen</button>
+          <button id="btnTriggerEvo" class="w-full py-3 rounded-xl text-xs font-black uppercase tracking-wider bg-gradient-to-r from-sky-400 via-cyan-300 to-blue-500 text-slate-950 shadow-lg hover:brightness-110">
+            ⚛️ Partikel-Evolution auslösen
+          </button>
+        </div>
+      </div>
+
+      <!-- STEP 2: PARTICLE REVEAL ONLY -->
+      <div id="edStep2" class="hidden grid grid-cols-1 lg:grid-cols-12 gap-4 items-center">
+        <div class="lg:col-span-6 rounded-2xl overflow-hidden bg-slate-950 border border-slate-700/80 relative h-64 sm:h-72">
+          <canvas id="edParticleCanvas" class="w-full h-full block"></canvas>
+          <div class="absolute top-3 left-3 right-3 flex justify-between items-start pointer-events-none">
+            <div class="bg-slate-950/85 border border-slate-700 rounded-lg px-2.5 py-1">
+              <div class="text-[9px] uppercase font-extrabold text-slate-400">Enthüllte Partikel-Form</div>
+              <div id="edRevForm" class="text-sm font-black text-sky-300">Flackernde Flammen</div>
+            </div>
+            <span id="edRevBind" class="mono text-[10px] font-bold px-2 py-1 rounded bg-slate-900/90 border border-slate-700 text-slate-200">Kristallin</span>
+          </div>
+        </div>
+
+        <div class="lg:col-span-6 flex flex-col gap-3">
+          <div class="rounded-xl bg-slate-900/85 border border-amber-500/40 p-3.5">
+            <div class="flex items-center justify-between gap-2 mb-1.5">
+              <span class="text-[10px] font-black uppercase tracking-wider text-amber-400">✦ 20%-Evolutions-Fingerabdruck</span>
+              <span id="edRevDna" class="mono text-[10px] px-2 py-0.5 rounded bg-slate-950 border border-slate-700 text-sky-300">E2-T01-T05</span>
+            </div>
+            <div id="edRevDeviation" class="text-xs font-extrabold text-white mb-1"></div>
+            <div id="edRevQuirk" class="text-xs text-slate-300 leading-relaxed"></div>
+          </div>
+
+          <div class="rounded-xl bg-slate-900/80 border border-slate-700/70 p-3 text-xs text-slate-300">
+            <div class="flex items-center gap-2 mb-1">
+              <span class="text-[10px] font-black uppercase text-slate-400">Farbsignatur:</span>
+              <span id="edSwatch1" class="w-4 h-4 rounded-full border border-white/40 inline-block"></span>
+              <span id="edSwatch2" class="w-4 h-4 rounded-full border border-white/40 inline-block"></span>
+            </div>
+            <div class="text-[11px] text-slate-400">Der finale Charakter ist noch verborgen — im nächsten Schritt legst du fest, wie dein Körper diese Partikel leitet oder bricht.</div>
+          </div>
+
+          <div class="flex flex-wrap gap-2">
+            <button id="btnBackStep1" class="px-3.5 py-2.5 rounded-xl text-xs font-bold bg-slate-800 border border-slate-600 text-slate-200">← Anlagen</button>
+            <button id="btnRerollEvo2" class="px-3.5 py-2.5 rounded-xl text-xs font-extrabold bg-amber-500/20 border border-amber-400/60 text-amber-300">🎲 20% neu würfeln</button>
+            <button id="btnToStep3" class="flex-1 py-2.5 rounded-xl text-xs font-black uppercase bg-sky-400 text-slate-950 hover:brightness-110">Weiter zur Körper-Erstellung →</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- STEP 3: BODY AS CONDUCTOR (BLIND — NO SYNERGY/CONFLICT SPOILERS) -->
+      <div id="edStep3" class="hidden grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+        <div class="lg:col-span-5 flex flex-col items-center bg-slate-950/80 rounded-2xl border border-slate-800 p-3">
+          <div class="text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1">Körperzone antippen</div>
+          <svg id="edBodySvg" viewBox="0 0 200 290" class="h-60 w-auto">
+            <path class="svg-zone" data-zone="head" d="M100 18 C85 18 79 30 81 45 C82 56 90 64 93 67 L93 76 L107 76 L107 67 C110 64 118 56 119 45 C121 30 115 18 100 18 Z" fill="#1e293b" stroke="#475569" stroke-width="1.6"/>
+            <path class="svg-zone focused" data-zone="rightArm" d="M68 80 L52 86 L36 138 L24 182 C22 189 31 193 36 186 L53 145 L66 108 Z" fill="#1e293b" stroke="#475569" stroke-width="1.6"/>
+            <path class="svg-zone" data-zone="leftArm" d="M132 80 L148 86 L164 138 L176 182 C178 189 169 193 164 186 L147 145 L134 108 Z" fill="#1e293b" stroke="#475569" stroke-width="1.6"/>
+            <path class="svg-zone" data-zone="torso" d="M68 80 L93 76 L107 76 L132 80 L134 108 L126 164 L74 164 L66 108 Z" fill="#1e293b" stroke="#475569" stroke-width="1.6"/>
+            <path class="svg-zone" data-zone="legs" d="M74 164 L126 164 L132 224 L135 276 L115 276 L107 216 L100 190 L93 216 L85 276 L65 276 L68 224 Z" fill="#1e293b" stroke="#475569" stroke-width="1.6"/>
+            <g id="edSvgMarks"></g>
+          </svg>
+          <div id="edZoneChips" class="flex flex-wrap justify-center gap-1 mt-2"></div>
+        </div>
+
+        <div class="lg:col-span-7 flex flex-col gap-3">
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="block text-[10px] font-bold text-slate-400 mb-0.5">Charaktername</label>
+              <input id="edName" type="text" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-2 text-xs font-bold text-white" />
+            </div>
+            <div>
+              <label class="block text-[10px] font-bold text-slate-400 mb-0.5">Spitzname / Rufname</label>
+              <input id="edNick" type="text" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-2 text-xs font-bold text-white" />
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-3 rounded-xl bg-slate-900/80 border border-slate-700/70 p-3">
+            <div>
+              <div class="flex justify-between text-[11px] font-bold mb-1"><span>Statur / Masse</span><span id="edMassVal" class="mono text-sky-300">55%</span></div>
+              <input id="edMass" type="range" min="15" max="100" value="55" />
+              <div class="flex justify-between text-[9px] text-slate-400 mt-0.5"><span>Drahtig</span><span>Massiv</span></div>
+            </div>
+            <div>
+              <div class="flex justify-between text-[11px] font-bold mb-1"><span>Alter / Erfahrung</span><span id="edAgeVal" class="mono text-sky-300">30 J.</span></div>
+              <input id="edAge" type="range" min="18" max="68" value="30" />
+              <div class="flex justify-between text-[9px] text-slate-400 mt-0.5"><span>Jung / Impulsiv</span><span>Erfahren</span></div>
+            </div>
+          </div>
+
+          <div class="rounded-xl bg-slate-900/80 border border-slate-700/70 p-3 flex flex-col gap-2">
+            <div id="edFocusedZoneLbl" class="text-xs font-black text-sky-300">Zone: Rechter Arm</div>
+            <select id="edZoneMarkSel" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-2 text-xs font-bold text-white">
+              <option value="none">Unversehrt (Gleichmäßiger Fluss)</option>
+              <option value="riss">Riss-Narbe (Hochdruck-Düse)</option>
+              <option value="lichtenberg">Lichtenberg-Narbe (Faden-Splitter)</option>
+              <option value="spiral">Spiral-Mal (Drall-Wirbel)</option>
+              <option value="ring">Ring-Mal (Schockwellen-Ringe)</option>
+              <option value="wabe">Waben-Mal (Stabilitäts-Gitter)</option>
+              <option value="leit">Leit-Mal (Körper-Autobahn)</option>
+            </select>
+            <button id="btnZoneOrigin" class="py-1.5 px-3 rounded-lg text-xs font-bold bg-slate-800 border border-slate-600 text-slate-200 hover:border-amber-400 transition">Ursprung: Angeboren / Natürlich</button>
+            <div class="text-[10.5px] text-slate-400">Auswirkungen, Synergien und mögliche Konflikte werden erst beim Erstellen des finalen Charakters enthüllt.</div>
+          </div>
+
+          <div class="flex gap-2">
+            <button id="btnBackStep2" class="px-4 py-3 rounded-xl text-xs font-bold bg-slate-800 border border-slate-600 text-slate-200">← Partikel</button>
+            <button id="btnFinalizeChar" class="flex-1 py-3 rounded-xl text-xs font-black uppercase tracking-wider bg-gradient-to-r from-emerald-400 via-sky-400 to-cyan-300 text-slate-950 shadow-lg hover:brightness-110">
+              ⚡ Finalen Charakter erstellen
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- STEP 4: FINAL CHARACTER FULL SHOWCASE (3D LEFT + COMPLETE DOSSIER RIGHT) -->
+      <div id="edStep4" class="hidden grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+        <!-- Left Spacer over live 3D Spotlight -->
+        <div class="lg:col-span-5 flex flex-col justify-between min-h-[240px] lg:min-h-[420px] rounded-2xl border border-sky-400/35 bg-slate-950/25 p-3">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-[10px] font-black uppercase tracking-widest px-2.5 py-1 rounded-full bg-slate-950/85 border border-sky-400/50 text-sky-300">3D-Gesamtansicht</span>
+            <span id="edFinDnaBadge" class="mono text-[10px] px-2 py-1 rounded bg-slate-950/85 border border-slate-700 text-amber-300">DNA</span>
+          </div>
+          <div class="flex flex-col items-center gap-1.5 mt-auto">
+            <div class="text-[10px] font-bold text-slate-300 bg-slate-950/80 px-2.5 py-0.5 rounded-full">Entwicklungs-Vorschau am 3D-Modell:</div>
+            <div class="flex gap-1 bg-slate-950/90 p-1 rounded-xl border border-slate-700">
+              <button data-prevst="1" class="fin-st-btn px-2.5 py-1 rounded-lg text-[10px] font-bold text-slate-300">Stufe 1</button>
+              <button data-prevst="2" class="fin-st-btn px-2.5 py-1 rounded-lg text-[10px] font-bold text-slate-300">Stufe 2</button>
+              <button data-prevst="3" class="fin-st-btn px-2.5 py-1 rounded-lg text-[10px] font-extrabold bg-sky-500 text-slate-950">Stufe 3</button>
+              <button data-prevst="4" class="fin-st-btn px-2.5 py-1 rounded-lg text-[10px] font-bold text-slate-300">Stufe 4</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right Complete Character Dossier -->
+        <div class="lg:col-span-7 glass-strong rounded-2xl p-3.5 border border-slate-600/50 flex flex-col gap-2.5">
+          <div class="rounded-xl bg-slate-900/90 border border-slate-700 p-3">
+            <div class="flex items-start justify-between gap-2">
+              <div>
+                <h3 id="edFinName" class="text-xl font-black text-white leading-tight">Charakter</h3>
+                <div id="edFinSub" class="text-xs font-bold text-sky-400">Archetyp · Weg</div>
+              </div>
+              <button id="btnCopyFinDna" class="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-slate-800 border border-slate-600 text-slate-200 hover:bg-slate-700">📋 DNA kopieren</button>
+            </div>
+            <div id="edFinQuirk" class="text-[11px] text-amber-200 bg-amber-500/10 border border-amber-400/30 rounded-lg px-2.5 py-1.5 mt-2"></div>
+          </div>
+
+          <details id="edFinLookBox" class="rounded-xl bg-slate-900/90 border border-amber-400/40 p-2.5" open>
+            <summary class="text-xs font-black text-amber-300 cursor-pointer">Aussehen anpassen</summary>
+            <div id="edFinLook" class="mt-2 flex flex-col gap-2 text-[11px]"></div>
+          </details>
+
+          <!-- Stats & Combat Kit -->
+          <div id="edFinStats" class="grid grid-cols-4 gap-1.5 text-center"></div>
+
+          <!-- Routing & Kit -->
+          <div id="edFinRouting" class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]"></div>
+
+          <!-- Trade-off Bars -->
+          <div id="edFinBars" class="rounded-xl bg-slate-900/80 border border-slate-700/80 p-2.5 flex flex-col gap-1.5"></div>
+
+          <!-- Revealed Synergies & Conflicts -->
+          <div id="edFinMarksAndConflicts" class="flex flex-col gap-1"></div>
+
+          <!-- 4-Stage Summary Strip -->
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-1 text-[9.5px]">
+            <div class="rounded-lg bg-slate-950/90 border border-slate-800 p-1.5"><div class="font-black text-amber-300">1. Erwachen</div><div class="text-slate-400">Rohfunken, Basis-LMB</div></div>
+            <div class="rounded-lg bg-slate-950/90 border border-slate-800 p-1.5"><div class="font-black text-sky-300">2. Formung</div><div class="text-slate-400">3D-Waffe, Arm-Fähigkeit</div></div>
+            <div class="rounded-lg bg-slate-950/90 border border-slate-800 p-1.5"><div class="font-black text-violet-300">3. Prägung</div><div class="text-slate-400">Konstrukte &amp; Tattoos</div></div>
+            <div class="rounded-lg bg-slate-950/90 border border-slate-800 p-1.5"><div class="font-black text-emerald-300">4. Symbiose</div><div class="text-slate-400">Fusions-Spezialangriff</div></div>
+          </div>
+
+          <div class="flex flex-wrap gap-2 pt-1">
+            <button id="btnFinSkin" class="px-3.5 py-2.5 rounded-xl text-xs font-extrabold bg-amber-500/20 border border-amber-400/60 text-amber-300">🎨 Neuer Skin</button>
+            <button id="btnFinDup" class="px-3.5 py-2.5 rounded-xl text-xs font-bold bg-slate-800 border border-slate-600 text-slate-200">📋 Duplizieren</button>
+            <button id="btnFinMenu" class="px-3.5 py-2.5 rounded-xl text-xs font-bold bg-slate-800 border border-slate-600 text-slate-200">Menü</button>
+            <button id="btnFinPlay" class="flex-1 py-2.5 rounded-xl text-xs font-black uppercase bg-gradient-to-r from-sky-400 via-cyan-300 to-blue-500 text-slate-950 shadow-lg hover:brightness-110">
+              ⚔️ In der 3D-Arena testen (ab Stufe 1)
+            </button>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- ================================================================ -->
+  <!-- PRÄGUNG (STUFE 3) & PARTIKEL-TÄTOWIERER MODAL                    -->
+  <!-- ================================================================ -->
+  <div id="upgradeOverlay" class="hidden fixed inset-0 z-40 flex items-center justify-center p-3 sm:p-4 bg-slate-950/70 backdrop-blur-sm">
+    <div class="glass-strong rounded-2xl p-4 sm:p-6 w-full max-w-4xl border border-slate-600/50 max-h-[92vh] overflow-y-auto">
+      <div class="flex items-start justify-between gap-2 mb-4">
+        <div>
+          <div id="upgradeSub" class="text-[10px] font-extrabold tracking-[0.2em] text-amber-400 uppercase mb-0.5">Stufe 3: Prägung · Wendepunkt</div>
+          <h2 id="upgradeTitle" class="text-xl sm:text-2xl font-black text-white">Organisches Partikel-Gedächtnis oder Partikel-Tätowierer?</h2>
+        </div>
+        <button id="btnCloseUpg" class="hidden px-3 py-1 rounded-lg text-xs font-bold bg-slate-800 border border-slate-600 text-slate-300">Schließen</button>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div class="rounded-xl bg-emerald-950/25 border border-emerald-500/35 p-3">
+          <div class="text-xs font-black uppercase tracking-wider text-emerald-400 mb-2">✦ Organischer Weg (Partikel-Gedächtnis · Kein Malus)</div>
+          <div id="organicGrid" class="flex flex-col gap-2"></div>
+        </div>
+        <div class="rounded-xl bg-amber-950/25 border border-amber-500/35 p-3">
+          <div class="text-xs font-black uppercase tracking-wider text-amber-400 mb-2">⚡ Erzwungener Weg (Partikel-Tätowierer · Risiko &amp; 3D-Mal)</div>
+          <div id="tattooGrid" class="flex flex-col gap-2"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- VICTORY / DEFEAT OVERLAY -->
+  <div id="endOverlay" class="hidden fixed inset-0 z-40 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm">
+    <div class="glass-strong rounded-2xl p-6 max-w-md w-full text-center border border-slate-600/50">
+      <h2 id="endTitle" class="text-3xl font-black mb-2 text-white">Sieg!</h2>
+      <p id="endDesc" class="text-sm text-slate-300 mb-4"></p>
+      <div id="endStats" class="grid grid-cols-3 gap-2 mb-5 text-xs"></div>
+      <div class="flex gap-2 justify-center">
+        <button id="btnRetry" class="px-5 py-2.5 rounded-xl font-black text-xs uppercase bg-sky-400 text-slate-950">Nochmal</button>
+        <button id="btnBackMenu" class="px-5 py-2.5 rounded-xl font-bold text-xs uppercase bg-slate-800 border border-slate-600 text-white">Charakter wählen</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="glass rounded-lg px-4 py-2 text-xs font-extrabold text-sky-300 border-sky-400/60"></div>
+
+  <script type="module" src="./src/main.js"></script>

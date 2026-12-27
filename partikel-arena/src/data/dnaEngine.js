@@ -1,0 +1,129 @@
+import { getTalent, QUIRKS, makeDefaultZones } from './universeData.js';
+import { traitLines, DENSITY } from './traits.js';
+import { weaponKindOf, WEAPON_NAMES } from './weaponKinds.js';
+
+export function mulberry32(a) {
+  return () => {
+    let t = (a += 0x6D2B79F5);
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+export function getTier(density) {
+  return density <= 35 ? 'low' : (density <= 70 ? 'mid' : 'high');
+}
+
+export function computeDnaCode(ch) {
+  const a = { entropy: 'E', matter: 'M', mind: 'G' }[ch.archetype] || 'E';
+  return `${a}${ch.path}-${getTalent(ch.t1).code}-${getTalent(ch.t2).code}-D${String(ch.density).padStart(2, '0')}-S${ch.seed}`;
+}
+
+export function zonesToRunMarks(zones) {
+  const z = zones || makeDefaultZones();
+  const armMark = (z.rightArm && z.rightArm.m !== 'none')
+    ? z.rightArm.m
+    : (z.leftArm && z.leftArm.m !== 'none' ? z.leftArm.m : 'none');
+  return {
+    arms: armMark,
+    chest: (z.torso && z.torso.m) || 'none',
+    legs: (z.legs && z.legs.m) || 'none'
+  };
+}
+
+export function evaluateChar(ch) {
+  const t1 = getTalent(ch.t1);
+  const t2 = getTalent(ch.t2);
+  const zones = ch.zones || makeDefaultZones();
+  const rng = mulberry32((ch.seed || 48291) + ch.density * 17 + ch.path * 97);
+
+  // 80/20 organic density drift
+  const driftRoll = rng();
+  const effectiveDensity = Math.max(1, Math.min(100, ch.density + Math.round((driftRoll - 0.5) * 18)));
+  const tier = getTier(effectiveDensity);
+  const intendedTier = getTier(ch.density);
+  const deviated = tier !== intendedTier;
+
+  const quirk = QUIRKS[Math.floor(rng() * QUIRKS.length)];
+
+  const css1 = (ch.overrideColors && ch.overrideColors[0]) || t1.c1;
+  const css2 = (ch.overrideColors && ch.overrideColors[1]) || t2.c1;
+  const colorHex = parseInt(css1.replace('#', ''), 16);
+  const accentHex = parseInt(css2.replace('#', ''), 16);
+
+  let bindType = tier === 'low' ? 'Gasförmig' : (tier === 'mid' ? 'Fluid' : 'Kristallin');
+  if (ch.archetype === 'mind') bindType = 'Fasrig';
+  if (t1.id === 'metall' && tier === 'low') bindType = 'Fluid';
+
+  const markList = Object.values(zones).map(z => z.m);
+  const has = m => markList.includes(m);
+  const hasForced = Object.values(zones).some(z => z.m !== 'none' && z.f);
+
+  const mass = ch.mass ?? 55;
+  const age = ch.age ?? 30;
+  const dNorm = (effectiveDensity - 50) / 50;
+
+  const hp = Math.round(92 + mass * 0.42 + (ch.archetype === 'matter' ? 18 : ch.archetype === 'mind' ? -8 : 0));
+  const poolMax = Math.round(100 + (ch.archetype === 'matter' ? 28 : 0) + dNorm * 14);
+  const regen = Math.max(5, Number(((ch.archetype === 'matter' ? 7.2 : ch.archetype === 'entropy' ? 8.2 : 9.6) - dNorm * 1.8 + (age - 30) * 0.04).toFixed(1)));
+  const speed = Number((7.5 - (mass - 50) * 0.014 - (ch.archetype === 'matter' ? 0.45 : 0)).toFixed(2));
+
+  const weaponKind = weaponKindOf(ch, zones);
+
+  let rmbKind = 'dagger';
+  if (ch.archetype === 'mind') rmbKind = 'prism';
+  else if (t1.elem === 'water' || ch.path === 3) rmbKind = 'anchor';
+  else if (t1.elem === 'metal' || ch.id === 'nadia') rmbKind = 'cluster';
+  else if (t1.elem === 'frost') rmbKind = 'fan';
+
+  // Synergies & Conflicts (revealed in Step 4)
+  const insights = [];
+  if (has('spiral') && (ch.mastery === 'Schild-Geometrie' || ch.path === 2 || ch.path === 4)) {
+    insights.push({ type: 'warn', text: 'Konflikt: Spiral-Mal verringert die flache Block-/Parade-Fläche spürbar.' });
+  }
+  if (has('spiral')) insights.push({ type: 'ok', text: 'Synergie: Spiral-Mal erhöht Reichweite & Drall-Durchschlag.' });
+  if (has('leit')) insights.push({ type: 'ok', text: 'Synergie: Leit-Mal verkürzt Dash-Cooldown & Körper-Routing.' });
+  if (has('riss')) insights.push({ type: 'ok', text: 'Synergie: Riss-Narbe erzeugt Hochdruck-Stöße (+Schaden & Rückstoß).' });
+  if (has('ring')) insights.push({ type: 'ok', text: 'Synergie: Ring-Mal löst 360°-Schockwellen um den Torso aus.' });
+  if (has('lichtenberg')) insights.push({ type: 'ok', text: 'Synergie: Lichtenberg-Narbe spaltet Angriffe in Ketten-Fäden.' });
+  if (has('wabe')) insights.push({ type: 'ok', text: 'Synergie: Waben-Mal senkt Konstrukt- und Haltekosten (-20%).' });
+  if (hasForced) insights.push({ type: 'warn', text: 'Branding-Preis: Erzwungene Male bringen +12% Schaden bei +12% Verpuffung.' });
+
+  insights.push({ type: 'ok', text: `Dichte ${effectiveDensity} % (${t1[tier]}): ${DENSITY[tier]}.` });
+  insights.push(...traitLines(ch));
+
+  const legRoute = t1.elem === 'fire' ? 'Flammen-Schub & Rückstoß-Sprünge'
+    : t1.elem === 'electric' ? 'Blitz-Überladungs-Sprint'
+    : (t1.elem === 'water' || t1.elem === 'metal') ? 'Reibungsarmer Gleit-Film'
+    : t1.elem === 'frost' ? 'Raureif-Nebel-Sprung'
+    : t1.elem === 'mind' ? 'Faden-Zug & Reaktions-Schritt'
+    : 'Kristall-Trittplattform';
+
+  const armRoute = has('spiral') ? 'Rotierender Drall-Bohrer'
+    : has('riss') ? 'Hochdruck-Düse'
+    : has('lichtenberg') ? 'Verzweigte Ketten-Fäden'
+    : has('ring') ? 'Torso-Schockwellen-Ringe'
+    : `${t1[tier]}-Fokus`;
+
+  return {
+    raw: ch,
+    dnaCode: computeDnaCode(ch),
+    t1, t2, tier, effectiveDensity, deviated,
+    formName: t1[tier],
+    bindType, quirk,
+    css1, css2, colorHex, accentHex, armorColor: 0x1e293b,
+    hp, poolMax, regen, speed,
+    has, hasForced, insights, legRoute, armRoute,
+    runMarks: zonesToRunMarks(zones),
+    weaponKind, rmbKind,
+    lmbName: ch.lmbName || WEAPON_NAMES[weaponKind],
+    rmbName: ch.rmbName || (rmbKind === 'prism' ? 'Prismen-Relais' : rmbKind === 'anchor' ? 'Gezeiten-Anker' : rmbKind === 'cluster' ? 'Metall-Cluster' : rmbKind === 'fan' ? 'Splitterfächer' : 'Splitter-Dolch'),
+    recName: ch.recName || (rmbKind === 'cluster' ? 'Kipp-Punkt' : 'Recycling'),
+    bars: {
+      kern: Math.min(95, Math.max(10, effectiveDensity + (has('wabe') ? 10 : 0) - (has('spiral') ? 10 : 0))),
+      cap: Math.min(95, Math.max(10, Math.round(effectiveDensity * 0.7 + (ch.archetype === 'matter' ? 20 : 0)))),
+      mass
+    }
+  };
+}

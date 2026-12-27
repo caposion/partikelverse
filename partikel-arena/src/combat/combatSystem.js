@@ -1,0 +1,1215 @@
+import { updateFormations, FORM_TIME } from '../world/swarm.js';
+import { doSymbiose, updateSymbiose, SYM_COST } from './symbiose.js';
+import { updateMotes, recallMotes } from './motes.js';
+import { ARENA_HALF, MAX_WAVES, state, poolCap } from '../state.js';
+import { scene, camera, dynamicGroup, playerGroup, aimGroup, aimArrow, aimLine, clearGroup, setGate } from '../world/arena3d.js';
+import { loadArena, makeLayout } from '../world/arenaGen.js';
+import { makeParticle, formOf } from '../world/particleForm.js';
+import { showStageBanner, showToast } from '../ui/hud.js';
+import { buildCharacterMesh } from '../world/characterMesh.js';
+import { sfx, spawnFct, flashActionEl, showEndScreen } from '../ui/hud.js';
+import { note } from './memory.js';
+import { groundY, applyHeight, coverTop } from '../world/terrain.js';
+import { ROUTES, routeOf, legRoute, armRoute, updateRouting, resetRouting, inSmoke, smokeWall } from './routing.js';
+import { initEnemyAI, updateEnemyAI, updateIcons, resolveHit, stun } from './ai.js';
+import { elementAttack, slashTrail, updateEffects, dissolve, addEffect } from './effects.js';
+import { setPlayerStage, addResonanz, openPragungModal, updateWeaponVisual } from './evolution.js';
+
+const THREE = window.THREE;
+const shardGeo = new THREE.SphereGeometry(0.11, 8, 6);
+shardGeo.userData.shared = true;
+
+export function spawnBurst(x, y, z, color, count = 10, speed = 5.5, life = 0.42, upBoost = 2.4) {
+  if (state.particles.length > 140) return;
+  y += groundY(x, z);
+  const ev = state.currentEval;
+  const own = ev && (color === ev.colorHex || color === ev.accentHex);
+  for (let i = 0; i < count; i++) {
+    if (own) {
+      const form = formOf(ev), m = makeParticle(ev, color === ev.accentHex ? 2 : i);
+      const a = Math.random() * Math.PI * 2, sp = speed * (0.4 + Math.random() * 0.8);
+      m.position.set(x, y, z); dynamicGroup.add(m);
+      state.particles.push({ mesh: m, vx: Math.cos(a) * sp, vy: upBoost * (0.5 + Math.random()), vz: Math.sin(a) * sp, life, maxLife: life, grav: form.grav, grow: form.grow, spin: form.spin, alpha: m.userData.alpha });
+      continue;
+    }
+    const m = new THREE.Mesh(shardGeo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.95 }));
+    m.scale.set(0.55, 1.5 + Math.random(), 0.55);
+    m.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
+    m.position.set(x, y, z);
+    const a = Math.random() * Math.PI * 2, sp = speed * (0.4 + Math.random() * 0.8);
+    dynamicGroup.add(m);
+    state.particles.push({ mesh: m, vx: Math.cos(a) * sp, vy: upBoost * (0.5 + Math.random()), vz: Math.sin(a) * sp, life, maxLife: life, grav: 9.5 });
+  }
+}
+
+export function spawnArcLine(x1, y1, z1, x2, y2, z2, color = 0xa855f7, life = 0.22) {
+  const pts = [];
+  for (let i = 0; i <= 6; i++) {
+    const t = i / 6, j = (i === 0 || i === 6) ? 0 : 0.45;
+    pts.push(new THREE.Vector3(
+      x1 + (x2 - x1) * t + (Math.random() - 0.5) * j,
+      y1 + (y2 - y1) * t + (Math.random() - 0.5) * j,
+      z1 + (z2 - z1) * t + (Math.random() - 0.5) * j
+    ));
+  }
+  const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.95 }));
+  dynamicGroup.add(line);
+  state.arcLines.push({ line, life });
+}
+
+export function spawnDecal(x, z, r, color, life = 2.6) {
+  const m = new THREE.Mesh(new THREE.CircleGeometry(r, 36), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.52, side: THREE.DoubleSide }));
+  m.rotation.x = -Math.PI / 2; m.position.set(x, 0.04 + groundY(x, z), z);
+  dynamicGroup.add(m);
+  state.decals.push({ mesh: m, life, maxLife: life });
+}
+
+export function spawnSteamCloud(x, z, radius = 2.8) {
+  state.player.stats.env++; sfx.steam();
+  const r = radius * (state.player.stage === 4 ? 1.3 : 1.0);
+  spawnFct('DAMPF!', x, 2.5, z, '#e2e8f0', 15);
+  const g = new THREE.Group(); g.position.set(x, 0.5, z);
+  for (let i = 0; i < 6; i++) {
+    const s = new THREE.Mesh(
+      new THREE.SphereGeometry(r * (0.36 + Math.random() * 0.25), 20, 16),
+      new THREE.MeshBasicMaterial({ color: 0xd9cbc2, transparent: true, opacity: 0.5 })
+    );
+    s.position.set((Math.random() - 0.5) * r * 0.7, Math.random() * 1.1, (Math.random() - 0.5) * r * 0.7);
+    g.add(s);
+  }
+  dynamicGroup.add(g);
+  state.clouds.push({ x, z, r, mesh: g, life: state.player.stage === 4 ? 6.0 : 4.5, maxLife: 4.5 });
+  state.enemies.forEach(en => {
+    if (en.isEcho && Math.hypot(en.x - x, en.z - z) < r + 1.2) {
+      en.revealedTimer = 3.5;
+      spawnFct('ECHO ENTLARVT!', en.x, 2.9, en.z, '#fde047', 14);
+    }
+  });
+}
+
+export function resetDynamicEntities() {
+  clearGroup(dynamicGroup);
+  state.projectiles = []; state.constructs = []; state.clouds = []; state.fusion = null; state.player.symCd = 0;
+  state.particles = []; state.enemies = []; state.decals = []; state.arcLines = []; state.motes = [];
+  state.player.pool = state.player.maxPool;
+  state.tetherLines.forEach(l => { scene.remove(l); l.geometry.dispose(); }); state.tetherLines = [];
+  state.fcts.forEach(f => f.el.remove()); state.fcts = []; state.effects = [];
+  resetRouting();
+  state.gateOpen = false;
+  state.dmgEvents = []; state.lastHitVal = 0;
+}
+
+export function resolveEntityCollisions(ent) {
+  const lim = ARENA_HALF - ent.r;
+  ent.x = Math.max(-lim, Math.min(lim, ent.x));
+  ent.z = Math.max(-lim, Math.min(lim, ent.z));
+  for (const c of state.covers) {
+    if (!c.alive || c === ent.perch) continue;
+    const cx = Math.max(c.x - c.w / 2, Math.min(ent.x, c.x + c.w / 2));
+    const cz = Math.max(c.z - c.d / 2, Math.min(ent.z, c.z + c.d / 2));
+    const dx = ent.x - cx, dz = ent.z - cz, d2 = dx * dx + dz * dz;
+    if (d2 < ent.r * ent.r) {
+      const d = Math.sqrt(d2) || 0.001;
+      ent.x += (dx / d) * (ent.r - d);
+      ent.z += (dz / d) * (ent.r - d);
+    }
+  }
+}
+
+export function pointInCover(x, z, pad = 0.15, y) {
+  for (const c of state.covers) {
+    if (!c.alive || (y !== undefined && y > coverTop(c) + 0.2)) continue;
+    if (x > c.x - c.w / 2 - pad && x < c.x + c.w / 2 + pad && z > c.z - c.d / 2 - pad && z < c.z + c.d / 2 + pad) return c;
+  }
+  return null;
+}
+
+export function triggerPuddleInteraction(puddle, kind) {
+  const { player } = state;
+  if (kind === 'fire') {
+    spawnSteamCloud(puddle.x, puddle.z, puddle.r * 0.9);
+  } else if (kind === 'electric' || kind === 'mind') {
+    if (puddle.electricCd > 0) return;
+    puddle.electricCd = 0.65; puddle.electricTimer = 1.6;
+    player.stats.env++; sfx.electric();
+    spawnFct('LEITFÄHIG!', puddle.x, 2.3, puddle.z, '#fbbf24', 15);
+    spawnArcLine(puddle.x - puddle.r * 0.7, 0.25, puddle.z, puddle.x + puddle.r * 0.7, 0.25, puddle.z, 0xc084fc, 0.28);
+    state.enemies.forEach(en => {
+      if (Math.hypot(en.x - puddle.x, en.z - puddle.z) < puddle.r + en.r) {
+        damageEnemy(en, 26 * player.mods.damageMult, 'electric', 0, 0, true, 'LEITFÄHIG!');
+      }
+    });
+    if (Math.hypot(player.x - puddle.x, player.z - puddle.z) < puddle.r) damagePlayer(6, true);
+  } else if (kind === 'frost') {
+    puddle.frozenTimer = player.stage === 4 ? 7.0 : 5.0;
+    player.stats.env++; sfx.ice();
+    spawnFct('GEFROREN!', puddle.x, 2.2, puddle.z, '#cffafe', 14);
+  }
+}
+
+export function damageCover(cov, dmg, isEntropy = false) {
+  if (!cov.alive) return;
+  cov.hp -= dmg * (isEntropy ? 1.8 : 1.0);
+  spawnBurst(cov.x, 1.1, cov.z, isEntropy ? 0xcffafe : 0x94a3b8, 6, 4.5, 0.38);
+  if (isEntropy && Math.random() < 0.5) spawnFct('SPRÖDBRUCH!', cov.x, 2.4, cov.z, '#cffafe', 13);
+  const ratio = Math.max(0, cov.hp / cov.maxHp);
+  cov.mesh.scale.y = 0.35 + ratio * 0.65;
+  cov.mesh.position.y = (cov.h * cov.mesh.scale.y) / 2;
+  if (cov.hp <= 0) {
+    cov.alive = false; cov.mesh.visible = false;
+    sfx.crack(); state.shakeIntensity = Math.max(state.shakeIntensity, 0.55);
+    spawnBurst(cov.x, 1.0, cov.z, 0x64748b, 18, 7.5, 0.65, 3.8);
+    spawnFct('ZERTRÜMMERT!', cov.x, 2.2, cov.z, '#cbd5e1', 15);
+  }
+}
+
+export function triggerTransformer(tf, isMind = false) {
+  if (!tf.alive || tf.cooldown > 0) return;
+  tf.cooldown = 3.2; state.player.stats.env++; sfx.electric();
+  state.shakeIntensity = Math.max(state.shakeIntensity, 0.5);
+  spawnFct(isMind ? 'ÜBERLADUNG!' : 'FUNKEN-BLITZ!', tf.x, 2.9, tf.z, '#fbbf24', 15);
+  spawnBurst(tf.x, 1.8, tf.z, 0xfbbf24, 16, 8, 0.45);
+  let bestTarget = null, bestD = 12;
+  state.enemies.forEach(en => { const d = Math.hypot(en.x - tf.x, en.z - tf.z); if (d < bestD) { bestD = d; bestTarget = en; } });
+  bestTarget = state.enemies.find(en => en.dome) || bestTarget;
+  state.puddles.forEach(p => {
+    if (Math.hypot(p.x - tf.x, p.z - tf.z) < 14) {
+      spawnArcLine(tf.x, 2.1, tf.z, p.x, 0.2, p.z, 0xfbbf24, 0.3);
+      triggerPuddleInteraction(p, 'electric');
+    }
+  });
+  if (bestTarget) {
+    spawnArcLine(tf.x, 2.1, tf.z, bestTarget.x, 1.2, bestTarget.z, 0xfbbf24, 0.32);
+    damageEnemy(bestTarget, isMind ? 46 : 28, 'electric', 0, 0, true, 'ÜBERLADUNG!');
+    bestTarget.lagTimer = Math.max(bestTarget.lagTimer, 0.7);
+  }
+}
+
+export function createEnemy(type, x, z, isEcho = false, customHp = null) {
+  const cfg = {
+    dummy:      { hp: 500, spd: 0,   col: 0x64748b, acc: 0x94a3b8, dmg: 0,  cd: 99,  shield: false },
+    armorDummy: { hp: 500, spd: 0,   col: 0x38bdf8, acc: 0x7dd3fc, dmg: 0,  cd: 99,  shield: true },
+    breaker:    { hp: 220, spd: 3.1, col: 0xf43f5e, acc: 0xfb7185, dmg: 18, cd: 2.3, shield: true },
+    fluid:      { hp: 150, spd: 3.8, col: 0x0ea5e9, acc: 0x22d3ee, dmg: 14, cd: 2.5, shield: false },
+    ghost:      { hp: 160, spd: 4.5, col: 0xa855f7, acc: 0xe879f9, dmg: 13, cd: 2.4, shield: false },
+    boss:       { hp: 620, spd: 3.6, col: 0xf59e0b, acc: 0xef4444, dmg: 24, cd: 2.0, shield: true }
+  }[type];
+
+  const maxHp = customHp || (isEcho ? 60 : cfg.hp);
+  const model = buildCharacterMesh({ colorHex: cfg.col, accentHex: cfg.acc, armorColor: isEcho ? 0x3b0764 : 0x1f2937 }, true, type);
+  if (isEcho) {
+    model.group.traverse(o => { if (o.material) { o.material = o.material.clone(); o.material.transparent = true; o.material.opacity = 0.55; } });
+  }
+  model.group.position.set(x, 0, z);
+  dynamicGroup.add(model.group);
+
+  const tele = new THREE.Mesh(
+    type === 'fluid' || type === 'ghost' ? new THREE.PlaneGeometry(0.9, 6.2) : new THREE.RingGeometry(0.3, 2.8, 24),
+    new THREE.MeshBasicMaterial({ color: 0xef4444, transparent: true, opacity: 0.0, side: THREE.DoubleSide })
+  );
+  tele.rotation.x = -Math.PI / 2; tele.position.set(x, 0.06, z);
+  dynamicGroup.add(tele);
+
+  const barW = type === 'boss' ? 2.1 : 1.65;
+  const hpBarBg = new THREE.Mesh(new THREE.PlaneGeometry(barW, 0.22), new THREE.MeshBasicMaterial({ color: cfg.shield ? 0x0ea5e9 : 0x0f172a, side: THREE.DoubleSide }));
+  hpBarBg.position.set(0, type === 'boss' ? 3.55 : 2.75, 0);
+  model.group.add(hpBarBg);
+  const hpInner = new THREE.Mesh(new THREE.PlaneGeometry(barW - 0.08, 0.14), new THREE.MeshBasicMaterial({ color: 0x0f172a, side: THREE.DoubleSide }));
+  hpInner.position.set(0, 0, 0.005); hpBarBg.add(hpInner);
+  const hpBar = new THREE.Mesh(new THREE.PlaneGeometry(barW - 0.10, 0.12), new THREE.MeshBasicMaterial({ color: isEcho ? 0xc084fc : 0xf43f5e, side: THREE.DoubleSide }));
+  hpBar.position.set(0, 0, 0.01); hpBarBg.add(hpBar);
+
+  const en = {
+    type, x, z, r: type === 'boss' ? 0.95 : 0.7,
+    hp: maxHp, maxHp, spd: cfg.spd, dmg: cfg.dmg, cd: cfg.cd,
+    atkTimer: 0.9 + Math.random() * 0.8, windupTimer: 0, windupMax: 0.58,
+    lagTimer: 0, hurtFlash: 0, animTime: 0, shieldActive: cfg.shield, isEcho, revealedTimer: 0,
+    angle: 0, model, tele, hpBar, hpBarBg, kx: 0, kz: 0, baseScale: model.group.scale.x
+  };
+  initEnemyAI(en);
+  state.enemies.push(en);
+  return en;
+}
+
+export function spawnWave(w) {
+  if (state.gameMode === 'train') {
+    createEnemy('dummy', -5.5, -5.5, false, 500);
+    createEnemy('armorDummy', 5.5, -5.5, false, 500);
+    createEnemy('breaker', 0, -11.5, false, 240);
+    return;
+  }
+  if (w === 1) {
+    createEnemy('breaker', -4.5, -10.5, false, 190);
+    createEnemy('breaker', 4.5, -10.5, false, 190);
+  } else if (w === 2) {
+    createEnemy('breaker', 0, -10.5, false, 220);
+    createEnemy('fluid', -6.5, -11, false, 150);
+    createEnemy('fluid', 6.5, -11, false, 150);
+  } else if (w === 3) {
+    createEnemy('ghost', 0, -11, false, 160);
+    createEnemy('ghost', -6.5, -10, true, 60);
+    createEnemy('ghost', 6.5, -10, true, 60);
+    createEnemy('breaker', 0, -13, false, 240);
+  } else {
+    createEnemy('boss', 0, -11.5, false, 620);
+    createEnemy('fluid', -8, -11, false, 150);
+  }
+}
+
+export function damageEnemy(en, dmg, kind = 'normal', kbX = 0, kbZ = 0, isBonus = false, bonusLabel = '') {
+  if (en.hp <= 0) return;
+  const { player } = state;
+  let finalDmg = dmg * (bonusLabel === 'LEITFÄHIG!' || bonusLabel === 'ÜBERLADUNG!' ? player.mods.envMult : 1);
+  let bonus = isBonus;
+  let label = bonusLabel;
+
+  if (en.shieldActive && kind === 'frost') {
+    finalDmg *= 1.55; bonus = true; label = 'SPRÖDBRUCH!';
+  }
+
+  if (en.chillT > 0 && en.shieldActive) finalDmg *= 1.25;
+  if (player.mods.openBonus && !en.shieldActive) finalDmg *= player.mods.openBonus;
+  if (kind === 'fire' && en.shieldActive) en.burnT = Math.max(en.burnT || 0, 2);
+  if (en.dome) {
+    if (bonusLabel === 'LEITFÄHIG!' || bonusLabel === 'ÜBERLADUNG!') breakDome(en);
+    else { finalDmg *= 0.12; bonus = false; label = 'SCHILD!'; }
+  }
+
+  en.hp -= finalDmg;
+  en.hurtFlash = 0.12;
+  hitReaction(en, finalDmg, kbX, kbZ);
+  if (en.type !== 'dummy' && en.type !== 'armorDummy') {
+    en.kx = kbX * 2.6; en.kz = kbZ * 2.6;
+  }
+
+  const dmgInt = Math.max(1, Math.round(finalDmg));
+  const colMap = { frost: '#cffafe', fire: '#fb923c', electric: '#fbbf24', mind: '#c084fc', water: '#22d3ee', bio: '#34d399', normal: '#f8fafc' };
+  const dmgColor = colMap[kind] || (player.stance === 2 ? '#fb923c' : '#f8fafc');
+  spawnFct(`-${dmgInt}${label ? ' ' + label : ''}`, en.x, 2.4, en.z, dmgColor, bonus ? 18 : 15);
+
+  state.lastHitVal = dmgInt;
+  state.dmgEvents.push({ t: performance.now(), v: dmgInt });
+  addResonanz(6, () => openPragungModal(true, null), spawnBurst);
+
+  sfx.hit(Math.min(1, finalDmg / 55));
+  spawnBurst(en.x, 1.2, en.z, en.isEcho ? 0xc084fc : 0xf43f5e, 6, 4.5, 0.28);
+
+  // Eisen-Richtmeister: zweimal eine Schild-Phase
+  if (en.type === 'boss' && en.hp > 0 && !en.dome && (en.phases || 0) < 2 && en.hp <= en.maxHp * (0.66 - (en.phases || 0) * 0.33)) raiseDome(en);
+
+  if (en.hp <= 0) {
+    player.stats.kills++;
+    addResonanz(28, () => openPragungModal(true, null), spawnBurst);
+    spawnBurst(en.x, 1.2, en.z, en.isEcho ? 0xc084fc : 0xf97316, 16, 6.8, 0.5, 3);
+    if (en.dome) { en.model.group.remove(en.dome); en.dome = null; }
+    en.hpBarBg.visible = false;
+    sfx.down();
+    dissolve(en.model, en.isEcho ? 0xc084fc : 0xf97316);
+    dynamicGroup.remove(en.tele);
+    state.enemies.splice(state.enemies.indexOf(en), 1);
+
+    if (state.gameMode === 'train' && state.enemies.length === 0) {
+      setTimeout(() => { if (state.gameState === 'playing') spawnWave(1); }, 1000);
+    } else if (state.gameMode === 'run' && state.enemies.length === 0) {
+      if (state.wave >= MAX_WAVES) {
+        showEndScreen(true);
+      } else if (state.wave === 1) {
+        if (player.stage < 2) setPlayerStage(2, true, spawnBurst);
+        openGate();
+      } else if (state.wave === 2) {
+        if (player.stage < 3) setPlayerStage(3, true, spawnBurst);
+        openPragungModal(false, openGate);
+      } else if (state.wave === 3) {
+        if (player.stage < 4) setPlayerStage(4, true, spawnBurst);
+        openPragungModal(false, openGate);
+      }
+    }
+  }
+}
+
+// Treffer sichtbar machen: Gegner kippt vom Schlag weg, reißt die Arme hoch, Blitz am Treffpunkt
+function hitReaction(en, dmg, kbX, kbZ) {
+  let x = kbX, z = kbZ;
+  if (Math.hypot(x, z) < 0.01) { x = en.x - state.player.x; z = en.z - state.player.z; }
+  const d = Math.hypot(x, z) || 1;
+  const power = Math.max(0.2, Math.min(1, dmg / 45)) * (en.type === 'boss' ? 0.45 : 1);
+  if (en.react && en.react.t < 0.15 && en.react.power > power) return;
+  en.react = { t: 0, power, x: x / d, z: z / d };
+  if (dmg < 8) return;
+  const star = new THREE.Group(), h = 1.35 + (en.h || 0);
+  star.position.set(en.x - x / d * 0.55, h, en.z - z / d * 0.55);
+  for (let i = 0; i < 6; i++) {
+    const ray = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.55 + 0.5 * power, 0.07), new THREE.MeshBasicMaterial({ color: i % 2 ? 0xffffff : 0xffd23f, transparent: true }));
+    ray.rotation.z = i * Math.PI / 6; star.add(ray);
+  }
+  addEffect(star, 0.16, k => {
+    star.lookAt(camera.position); star.scale.setScalar(0.5 + k * (0.8 + power));
+    star.children.forEach(r => { r.material.opacity = 1 - k; });
+  }, false);
+}
+
+function animateReaction(en, dt) {
+  const g = en.model.group, r = en.react, dizzy = en.ai === 'stunned';
+  let tx = 0, tz = 0, arms = 0;
+  if (r) {
+    r.t += dt;
+    // Schnell wegkippen, dann federnd zurück
+    const k = r.t < 0.07 ? r.t / 0.07 : Math.exp(-(r.t - 0.07) * 7) * Math.cos((r.t - 0.07) * 15);
+    const a = en.angle || 0, lx = r.x * Math.cos(a) - r.z * Math.sin(a), lz = r.x * Math.sin(a) + r.z * Math.cos(a);
+    const amount = 0.6 * r.power * k;
+    tx = lz * amount; tz = -lx * amount; arms = -1.6 * r.power * Math.max(0, k);
+    if (r.t > 0.6) en.react = null;
+  }
+  // Betäubt: sichtbares Taumeln
+  if (dizzy) { const t = performance.now() * 0.008; tx += Math.cos(t * 0.8) * 0.1; tz += Math.sin(t) * 0.14; }
+  g.rotation.order = 'YXZ'; g.rotation.x = tx; g.rotation.z = tz;
+  if (r && en.model.armR) { en.model.armR.rotation.x = arms; en.model.armL.rotation.x = arms * 0.8; }
+}
+
+function openGate() {
+  state.gateOpen = true; setGate(true);
+  state.projectiles.forEach(p => dynamicGroup.remove(p.mesh)); state.projectiles = [];
+  sfx.levelUp();
+  showToast('Das Tor ist offen – geh hinten hindurch!');
+}
+
+// Durch das Tor in die nächste, neu gewürfelte Arena
+export function enterNextArena() {
+  const { player } = state;
+  state.gateOpen = false;
+  state.wave++;
+  resetDynamicEntities();
+  const layout = makeLayout(state.wave, state.runSeed || 1);
+  loadArena(layout);
+  Object.assign(player, { x: 0, z: 13, px: 0, pz: 13, h: 0, vx: 0, vz: 0, dashTimer: 0, pulling: false, angle: Math.PI, blocking: false });
+  player.hp = Math.min(player.maxHp, player.hp + 25);
+  player.pool = player.maxPool;
+  state.chargeStart = 0; state.buffered = null;
+  const fade = document.getElementById('fade');
+  fade.classList.add('on'); setTimeout(() => fade.classList.remove('on'), 120);
+  showStageBanner(player.stage, `ARENA ${state.wave}: ${layout.name.toUpperCase()}`);
+  spawnWave(state.wave);
+}
+
+function raiseDome(en) {
+  en.phases = (en.phases || 0) + 1; en.domeHits = 0;
+  en.dome = new THREE.Mesh(new THREE.SphereGeometry(1.7, 24, 16), new THREE.MeshBasicMaterial({ color: 0x9fd8ff, transparent: true, opacity: 0.25, depthWrite: false }));
+  en.dome.position.y = 1.3; en.model.group.add(en.dome);
+  sfx.metal();
+  spawnFct('SCHILD-PHASE!', en.x, 3.9, en.z, '#9fd8ff', 20);
+  spawnFct('Trafo, Strom oder 3× schwer', en.x, 3.3, en.z, '#e2e8f0', 13);
+}
+
+export function breakDome(en) {
+  if (!en.dome) return;
+  en.model.group.remove(en.dome); en.dome = null;
+  sfx.crack(); state.shakeIntensity = Math.max(state.shakeIntensity, 0.8);
+  spawnFct('SCHILD GEBROCHEN!', en.x, 3.6, en.z, '#fde047', 20);
+  spawnBurst(en.x, 1.4, en.z, 0x9fd8ff, 24, 8, 0.6, 3);
+  stun(en, 3);
+}
+
+// Zweit-Talent auf schwere und dritte Schläge
+function procSecond(en, dmg, dirX, dirZ) {
+  const { player } = state, s = player.mods.second;
+  if (en.hp <= 0 || !state.enemies.includes(en)) return;
+  const near = r => state.enemies.filter(o => o !== en && Math.hypot(o.x - en.x, o.z - en.z) < r);
+  const fixed = en.type === 'dummy' || en.type === 'armorDummy';
+  if (s === 'feuer') en.burnT = 3;
+  if (s === 'kaelte') en.chillT = 2.5;
+  if (s === 'blitz') { const o = near(6)[0]; if (o) { spawnArcLine(en.x, 1.2, en.z, o.x, 1.2, o.z, 0xfbbf24, 0.22); damageEnemy(o, dmg * 0.4, 'electric'); } }
+  if (s === 'wasser' && !fixed) { en.kx = dirX * 20; en.kz = dirZ * 20; }
+  if (s === 'metall' && en.shieldActive) damageEnemy(en, dmg * 0.3, 'normal', 0, 0, true, 'DURCHSCHLAG');
+  if (s === 'silikat') near(2.8).forEach(o => damageEnemy(o, dmg * 0.3, 'normal'));
+  if (s === 'gewebe') { player.hp = Math.min(player.maxHp, player.hp + 4); spawnFct('+4 HP', player.x, 2.6, player.z, '#34d399', 13); }
+  if (s === 'akustik' && en.ai && !fixed) stun(en, 0.5);
+  if (s === 'rauch') smokeWall(en.x, en.z, 1.8, 2);
+  if (s === 'signal') en.lagTimer = Math.max(en.lagTimer, 0.45);
+}
+
+// Ab Welle 3 etwas milder, Hologramm-Echos treffen nur schwach
+function enemyPower(en) {
+  return (en.isEcho ? 0.35 : 1) * (state.wave >= 3 && state.gameMode === 'run' ? 0.75 : 1);
+}
+
+const stageCost = () => state.player.stage === 1 ? 1.35 : (state.player.stage === 4 ? 0.75 : 1.0);
+export function particleCost(amount) {
+  const { player } = state;
+  return amount * stageCost() * player.mods.costMult * (player.stance === 2 ? player.mods.ventMult * 1.25 : 1.0);
+}
+
+// Partikel verlassen den Körper und fließen nach kurzer Pause wieder zurück
+export function spend(amount, x = state.player.x, z = state.player.z) {
+  const { player } = state;
+  const cost = particleCost(amount);
+  if (player.pool < cost * 0.75) return 0;
+  const used = Math.min(cost, player.pool);
+  player.pool -= used; player.poolDelay = 0.8; player.useX = x; player.useZ = z;
+  return used;
+}
+
+function noParticles() {
+  const { player } = state;
+  spawnFct('ZU WENIG PARTIKEL!', player.x, 2.5, player.z, '#f87171', 13);
+}
+
+// Ein Partikel, der in den Körper zurückströmt
+function spawnReturn(x, y, z, color, speed = 6) {
+  if (state.particles.length > 140) return;
+  const ev = state.currentEval;
+  const m = makeParticle(ev, Math.floor(Math.random() * 3), 0.85);
+  m.position.set(x, y, z); dynamicGroup.add(m);
+  state.particles.push({ mesh: m, home: true, speed, life: 1.6, maxLife: 1.6 });
+}
+
+export function setBlock(on) {
+  const { player } = state;
+  if (on && !player.blocking && !(player.noBlockT > 0) && state.gameState === 'playing' && player.stunTimer <= 0 && player.pool > 5) {
+    player.blocking = true; player.blockAge = 0; sfx.init(); sfx.ui();
+  } else if (!on) player.blocking = false;
+}
+
+// source: Angreifer oder Geschoss (für Blickrichtung), unblockable: nur Ausweichen hilft
+export function damagePlayer(dmg, skipParry = false, source = null, unblockable = false) {
+  const { player } = state;
+  // Im Gleitflug gehen Nahkampfschläge unter dir durch
+  if (player.glideT > 0.2 && !unblockable && source && source.ai) return 'dodge';
+  if (player.dashTimer > Math.max(0.05, player.dodgeFloor || 0)) {
+    if (source) {
+      note('dodge');
+      player.pool = Math.min(poolCap(), player.pool + 10);
+      spawnFct('AUSGEWICHEN!', player.x, 2.8, player.z, '#7df3ff', 16);
+    }
+    return 'dodge';
+  }
+  const front = source && ((source.x - player.x) * Math.sin(player.angle) + (source.z - player.z) * Math.cos(player.angle)) > 0;
+  const perfect = player.blocking && front && player.blockAge < 0.25 * player.mods.blockMult;
+  const stanceParry = !skipParry && player.parryWindow > 0 && player.stance === 0;
+  if (!unblockable && (perfect || stanceParry)) {
+    player.stats.parries++; player.parryWindow = 0; note('parry');
+    player.pool = Math.min(poolCap(), player.pool + player.mods.parryBonus);
+    player.poolDelay = 0;
+    addResonanz(14, () => openPragungModal(true, null), spawnBurst);
+    state.hitstopTimer = 0.09;
+    state.shakeIntensity = Math.max(state.shakeIntensity, 0.65);
+    sfx.parry();
+    spawnFct('PARADE!', player.x, 2.8, player.z, '#38bdf8', 19);
+    spawnBurst(player.x, 1.2, player.z, 0x38bdf8, 16, 7.5, 0.42, 2.5);
+    if (source && source.ai) stun(source, 1.6);
+    return 'parry';
+  }
+  let mult = (player.postDashVuln > 0 ? 1.2 : 1.0) * (player.mods.hitTaken || 1);
+  note('hurt');
+  if (!unblockable && player.blocking && front) {
+    mult *= 0.15; note('block');
+    player.pool -= dmg * 1.1 * player.mods.blockCost * player.mods.costMult; player.poolDelay = 0.9;
+    player.useX = player.x + Math.sin(player.angle) * 2; player.useZ = player.z + Math.cos(player.angle) * 2;
+    sfx.metal();
+    if (player.pool <= 0) {
+      player.pool = 0; player.blocking = false; player.stunTimer = 0.9; mult = 0.7;
+      spawnFct('DECKUNG GEBROCHEN!', player.x, 2.9, player.z, '#fbbf24', 16);
+    }
+  }
+  player.hp = Math.max(0, player.hp - dmg * mult);
+  state.shakeIntensity = Math.max(state.shakeIntensity, 0.35);
+  sfx.hurt();
+  spawnFct(`-${Math.round(dmg * mult)}`, player.x, 2.5, player.z, '#f87171', 15);
+  if (player.hp <= 0) {
+    if (state.gameMode === 'train') {
+      player.hp = player.maxHp;
+      spawnFct('AUTO-HEILUNG', player.x, 2.7, player.z, '#34d399', 14);
+    } else {
+      showEndScreen(false);
+    }
+  }
+  return 'hit';
+}
+
+export function doLmbAttack(heavy = false) {
+  const { player, currentEval } = state;
+  state.player.aimLock = 0.45;
+  if (state.gameState !== 'playing' || player.attackCd > 0 || player.stanceLock > 0 || player.stunTimer > 0 || player.blocking) return;
+  sfx.init();
+  const reachX = player.x + Math.sin(player.angle) * 2.8, reachZ = player.z + Math.cos(player.angle) * 2.8;
+  const tier = currentEval.tier;
+  const thrift = tier === 'low' ? 0.85 : tier === 'high' ? 1.15 : 1;
+  let paid = spend((heavy ? 22 : 9 * player.mods.lightCost) * thrift, reachX, reachZ);
+  if (!paid && heavy) { heavy = false; paid = spend(9 * player.mods.lightCost * thrift, reachX, reachZ); }
+  player.combo = !heavy && player.comboTimer > 0 ? (player.combo % 3) + 1 : 1;
+  player.comboTimer = 1.1;
+  player.swingId++;
+  const finisher = player.combo === 3;
+  const dirX = Math.sin(player.angle), dirZ = Math.cos(player.angle);
+  const weakFallback = !paid;
+  if (weakFallback) noParticles();
+  player.attackCd = heavy ? 0.75 : finisher ? 0.65 : 0.4;
+  player.swingMax = heavy ? 0.6 : 0.42; player.swing = player.swingMax; player.swingHeavy = heavy;
+  player.swingDir = -(player.swingDir || 1);
+  sfx.swing(heavy);
+  flashActionEl('actLmb');
+
+  if (player.stance === 0) player.parryWindow = 0.28 * player.mods.blockMult;
+
+  const stageDmgMult = player.stage === 1 ? 0.78 : player.stage === 2 ? 1.0 : player.stage === 3 ? 1.15 : 1.30;
+  const stageRangeMult = player.stage === 1 ? 0.80 : player.stage === 4 ? 1.15 : 1.0;
+  const baseRange = (player.stance === 2 ? 4.3 : 3.3) * stageRangeMult * player.mods.rangeMult * (heavy ? 1.15 : 1);
+  const baseDmg = (weakFallback ? 9 : (player.stance === 0 ? 18 : player.stance === 1 ? 23 : 28)) * stageDmgMult * player.mods.damageMult * (heavy ? player.mods.heavyMult : finisher ? player.mods.finisherMult : 1);
+  if (heavy) { state.shakeIntensity = Math.max(state.shakeIntensity, 0.4); spawnFct('WUCHT!', player.x, 2.7, player.z, '#ffb347', 15); }
+  const elem = currentEval.t1.elem;
+  // Komprimiert: schwerer Schlag wird zum durchdringenden Strahl bis zur ersten Deckung
+  const beam = heavy && tier === 'high';
+  let beamLen = baseRange * 2.3, beamCover = null;
+  if (beam) {
+    for (let l = 1; l <= beamLen; l += 0.3) {
+      const hit = pointInCover(player.x + dirX * l, player.z + dirZ * l, 0.1, 1.2 + (player.h || 0));
+      if (hit && hit !== player.perch) { beamCover = hit; beamLen = l; break; }
+    }
+  }
+  const densDmg = tier === 'low' ? 0.8 : tier === 'high' ? (beam ? 1.1 : 1.15) : 1;
+
+  const hue = player.stance === 2 ? currentEval.accentHex : currentEval.colorHex;
+  if (beam) drawBeam(beamLen, hue);
+  else {
+    slashTrail(player.x, player.z, player.angle, baseRange, hue);
+    elementAttack(elem, player.x, player.z, player.angle, baseRange, hue);
+  }
+  if (heavy && tier === 'low') spawnVeil(player.x + dirX * 2.6, player.z + dirZ * 2.6);
+  if (elem === 'fire' && player.stance === 2) spawnDecal(player.x + dirX * 2.1, player.z + dirZ * 2.1, 1.1, 0xea580c, 1.4);
+
+  const hasRing = player.runMarks.chest === 'ring';
+  if (hasRing) {
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.6, 3.6, 24), new THREE.MeshBasicMaterial({ color: currentEval.colorHex, transparent: true, opacity: 0.55, side: THREE.DoubleSide }));
+    ring.rotation.x = -Math.PI / 2; ring.position.set(player.x, 0.18 + (player.h || 0), player.z);
+    dynamicGroup.add(ring); setTimeout(() => dynamicGroup.remove(ring), 170);
+  }
+
+  const hitCos = hasRing ? -1 : (player.stance === 2 ? 0.30 : 0.52) + (tier === 'low' ? -0.3 : tier === 'high' ? 0.1 : 0);
+  const hitEnemies = [];
+  [...state.enemies].forEach(en => {
+    const dx = en.x - player.x, dz = en.z - player.z, d = Math.hypot(dx, dz);
+    const inBeam = beam && dx * dirX + dz * dirZ > 0 && dx * dirX + dz * dirZ < beamLen + en.r && Math.abs(dx * dirZ - dz * dirX) < en.r + 0.6;
+    if ((beam ? inBeam : d <= baseRange + en.r && (dx * dirX + dz * dirZ) / (d || 1) >= hitCos) && (en.h || 0) - (player.h || 0) < 1.2) {
+      // Nur ein erhobener Schild von vorn lässt leichte Geist-Angriffe abprallen
+      const front = (Math.sin(en.angle) * -dx + Math.cos(en.angle) * -dz) / (d || 1) > -0.2;
+      const shieldUp = en.type === 'armorDummy' || (en.guard && en.ai !== 'windup' && en.ai !== 'recover' && en.ai !== 'stunned');
+      if (currentEval.raw.archetype === 'mind' && !heavy && shieldUp && front && en.lagTimer <= 0 && !(en.burnT > 0 || en.chillT > 0)) {
+        sfx.ping();
+        spawnFct('ABGEPRALLT!', en.x, 2.7, en.z, '#94a3b8', 13);
+        spawnBurst(en.x, 1.2, en.z, 0xe2e8f0, 5, 4, 0.2);
+        return;
+      }
+      if (currentEval.raw.archetype === 'mind' && heavy) {
+        en.lagTimer = 0.55;
+        spawnFct('LAG 0,5s!', en.x, 2.9, en.z, '#c084fc', 14);
+      }
+      hitEnemies.push(en);
+      const dmgKind = (elem === 'frost' || currentEval.raw.path === 1) ? 'frost' : (elem === 'fire' && player.stance === 2 ? 'fire' : elem);
+      const kb = (elem === 'water' || player.runMarks.arms === 'riss' ? 6.5 : 3.0) * player.mods.kbMult;
+      if (en.dome && heavy && ++en.domeHits >= 3) breakDome(en);
+      const res = resolveHit(en, heavy);
+      if ((player.h || 0) - (en.h || 0) > 0.8 && !res.blocked) { res.mult *= 1.35; res.label = res.label || 'VON OBEN!'; }
+      if (!res.blocked) note(heavy ? 'heavy' : 'light');
+      if (res.label === 'KONTER!' || res.label === 'FLANKE!') note('opening');
+      damageEnemy(en, baseDmg * densDmg * res.mult, dmgKind, res.blocked ? 0 : dirX * kb, res.blocked ? 0 : dirZ * kb, res.mult > 1, res.label);
+      if ((heavy || finisher) && !res.blocked) procSecond(en, baseDmg * res.mult, dirX, dirZ);
+      if (heavy && currentEval.raw.t1 === 'feuer' && player.mods.cauter) player.hp = Math.min(player.maxHp, player.hp + player.mods.cauter);
+      if (finisher && player.mods.tissue) player.hp = Math.min(player.maxHp, player.hp + player.mods.tissue);
+    }
+  });
+  // Kurzes Einrasten beim Treffer gibt dem Schlag Gewicht
+  if (hitEnemies.length) {
+    state.hitstopTimer = Math.max(state.hitstopTimer, heavy ? 0.09 : finisher ? 0.065 : 0.035);
+    state.shakeIntensity = Math.max(state.shakeIntensity, heavy ? 0.55 : 0.18);
+  }
+  if (finisher && player.mods.finisherWave) {
+    spawnBurst(player.x + dirX * 2, 0.5, player.z + dirZ * 2, currentEval.colorHex, 14, 7, 0.35, 1);
+    [...state.enemies].forEach(en => {
+      const dx = en.x - player.x, dz = en.z - player.z, d = Math.hypot(dx, dz) || 1;
+      if (d < 4.5) damageEnemy(en, 8 * player.mods.damageMult, 'normal', dx / d * 8, dz / d * 8, true, 'DRUCKWELLE');
+    });
+  }
+
+  if (player.runMarks.arms === 'lichtenberg' && hitEnemies.length > 0) {
+    const src = hitEnemies[0];
+    state.enemies.forEach(other => {
+      if (other !== src && Math.hypot(other.x - src.x, other.z - src.z) < 6.5) {
+        spawnArcLine(src.x, 1.2, src.z, other.x, 1.2, other.z, currentEval.colorHex, 0.2);
+        damageEnemy(other, baseDmg * 0.55, 'electric', 0, 0, false);
+      }
+    });
+  }
+
+  state.covers.forEach(c => {
+    if (!c.alive || c === player.perch) return;
+    const dx = c.x - player.x, dz = c.z - player.z, d = Math.hypot(dx, dz);
+    if (d <= baseRange + Math.max(c.w, c.d) * 0.55 && (dx * dirX + dz * dirZ) / (d || 1) >= 0.4) {
+      damageCover(c, baseDmg, currentEval.raw.path === 1 || elem === 'frost');
+    }
+  });
+  if (beamCover) damageCover(beamCover, baseDmg, currentEval.raw.path === 1 || elem === 'frost');
+  const probes = beam ? [2.1, beamLen * 0.6, beamLen] : [2.1];
+  state.puddles.forEach(p => {
+    if (probes.some(l => Math.hypot(player.x + dirX * l - p.x, player.z + dirZ * l - p.z) < p.r)) {
+      if (elem === 'fire' && player.stance === 2) triggerPuddleInteraction(p, 'fire');
+      if (elem === 'frost') triggerPuddleInteraction(p, 'frost');
+      if (elem === 'electric' || currentEval.raw.archetype === 'mind') triggerPuddleInteraction(p, 'mind');
+    }
+  });
+  state.transformers.forEach(tf => {
+    if (probes.some(l => Math.hypot(tf.x - (player.x + dirX * l), tf.z - (player.z + dirZ * l)) < 2.3)) {
+      triggerTransformer(tf, currentEval.raw.archetype === 'mind');
+    }
+  });
+}
+
+function drawBeam(len, color) {
+  const { player } = state, g = new THREE.Group();
+  g.position.set(player.x, 1.2 + (player.h || 0), player.z); g.rotation.y = player.angle;
+  [[0.55, color, 0.75], [0.2, 0xffffff, 0.95]].forEach(([w, col, o]) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, w, len), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: o }));
+    m.position.z = len / 2; g.add(m);
+  });
+  addEffect(g, 0.25, k => g.scale.set(1 - k * 0.8, 1 - k * 0.8, 1), false);
+  for (let l = 2; l < len; l += 2) spawnBurst(player.x + Math.sin(player.angle) * l, 1.2 + (player.h || 0) - groundY(player.x, player.z), player.z + Math.cos(player.angle) * l, color, 2, 2, 0.25, 0.5);
+  state.shakeIntensity = Math.max(state.shakeIntensity, 0.55);
+}
+
+// Verteilt: schwerer Schlag hinterlässt einen Schleier, der Sicht nimmt und je nach Talent wirkt
+function spawnVeil(x, z) {
+  const { currentEval, player } = state, id = currentEval.t1.id;
+  while (state.smokes.length >= 2) state.smokes.shift();
+  smokeWall(x, z, 2.3, 2.6);
+  const g = new THREE.Group(); g.position.set(x, 0, z);
+  const bits = [];
+  for (let i = 0; i < 12; i++) {
+    const m = makeParticle(currentEval, i, 1);
+    m.position.set((Math.random() - 0.5) * 3.6, 0.3 + Math.random() * 1.7, (Math.random() - 0.5) * 3.6); g.add(m); bits.push(m);
+  }
+  let tick = 0.05;
+  const touched = new Set();
+  addEffect(g, 2.6, (k, step) => {
+    bits.forEach((m, i) => { m.rotation.z += step * 3; m.position.y += Math.sin(k * 20 + i) * step * 0.4; });
+    tick -= step;
+    if (tick > 0) return;
+    tick = 0.5;
+    if (id === 'gewebe' && Math.hypot(player.x - x, player.z - z) < 2.4) player.hp = Math.min(player.maxHp, player.hp + 2);
+    [...state.enemies].forEach(en => {
+      if (Math.hypot(en.x - x, en.z - z) > 2.4 + en.r) return;
+      if (id === 'feuer') en.burnT = Math.max(en.burnT || 0, 1);
+      else if (id === 'kaelte' || id === 'wasser') en.chillT = Math.max(en.chillT || 0, 0.8);
+      else if (id === 'blitz' || id === 'metall' || id === 'silikat') damageEnemy(en, 4 * player.mods.damageMult, id === 'blitz' ? 'electric' : 'normal');
+      else if (!touched.has(en) && id === 'akustik' && en.ai) { touched.add(en); stun(en, 0.6); }
+      else if (!touched.has(en) && id === 'signal') { touched.add(en); en.lagTimer = Math.max(en.lagTimer, 0.6); }
+    });
+  });
+}
+
+export function doRmbConstruct() {
+  const { player, currentEval } = state;
+  if (state.gameState !== 'playing' || player.rmbCd > 0) return;
+  if (player.stage < 3) {
+    sfx.ping();
+    spawnFct('🔒 KONSTRUKT AB STUFE 3!', player.x, 2.6, player.z, '#fbbf24', 13);
+    return;
+  }
+  sfx.init();
+  const price = particleCost(20 * player.mods.constructCost);
+  if (player.pool < price) { noParticles(); return; }
+  const bound = spend(20 * player.mods.constructCost);
+  player.rmbCd = 0.42; player.aimLock = 0.45; flashActionEl('actRmb'); note('construct');
+  const before = new Set(state.constructs);
+  const dirX = Math.sin(player.angle), dirZ = Math.cos(player.angle);
+
+  if (currentEval.rmbKind === 'prism') {
+    const myPrisms = state.constructs.filter(c => c.kind === 'prism' && !c.returning);
+    if (myPrisms.length >= 3) { myPrisms[0].returning = true; myPrisms[0].stuck = false; }
+    const m = new THREE.Mesh(new THREE.OctahedronGeometry(0.45, 0), new THREE.MeshBasicMaterial({ color: currentEval.colorHex }));
+    m.position.set(player.x + dirX * 1.1, 1.25 + (player.h || 0), player.z + dirZ * 1.1); dynamicGroup.add(m);
+    state.constructs.push({ kind: 'prism', bound, mesh: m, x: m.position.x, z: m.position.z, vx: dirX * 18, vz: dirZ * 18, stuck: false, life: 12, returning: false, backDmg: 90 * player.mods.damageMult * player.mods.recallMult });
+    sfx.electric();
+  } else if (currentEval.rmbKind === 'anchor') {
+    const m = new THREE.Mesh(new THREE.TorusGeometry(1.1, 0.08, 8, 24), new THREE.MeshBasicMaterial({ color: currentEval.accentHex, transparent: true, opacity: 0.85 }));
+    m.rotation.x = Math.PI / 2; m.position.set(player.x + dirX * 1.1, 0.12 + (player.h || 0), player.z + dirZ * 1.1); dynamicGroup.add(m);
+    state.constructs.push({ kind: 'anchor', bound, mesh: m, x: m.position.x, z: m.position.z, vx: dirX * 16, vz: dirZ * 16, stuck: false, life: 9, returning: false, tickDmg: 11 * player.mods.damageMult * player.mods.recallMult, backDmg: 60 * player.mods.damageMult * player.mods.recallMult });
+    sfx.water();
+  } else if (currentEval.rmbKind === 'cluster') {
+    const m = new THREE.Mesh(new THREE.IcosahedronGeometry(0.36, 0), new THREE.MeshStandardMaterial({ color: currentEval.colorHex, metalness: 0.95, roughness: 0.15 }));
+    m.position.set(player.x + dirX * 1.0, 0.9 + (player.h || 0), player.z + dirZ * 1.0); dynamicGroup.add(m);
+    state.constructs.push({ kind: 'cluster', bound, mesh: m, x: m.position.x, z: m.position.z, vx: dirX * 17, vz: dirZ * 17, stuck: false, life: 10, returning: false, outDmg: 60 * player.mods.damageMult * player.mods.recallMult, backDmg: 110 * player.mods.damageMult * player.mods.recallMult });
+    sfx.hit();
+  } else if (currentEval.rmbKind === 'fan') {
+    sfx.ice();
+    [-0.26, 0, 0.26].forEach(offset => {
+      const ang = player.angle + offset;
+      const m = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.85, 4), new THREE.MeshBasicMaterial({ color: currentEval.colorHex }));
+      m.rotation.x = Math.PI / 2; m.position.set(player.x + Math.sin(ang) * 1.0, 1.1 + (player.h || 0), player.z + Math.cos(ang) * 1.0); dynamicGroup.add(m);
+      state.constructs.push({ kind: 'shard', bound: bound / 3, mesh: m, x: m.position.x, z: m.position.z, vx: Math.sin(ang) * 20, vz: Math.cos(ang) * 20, stuck: false, life: 0.7, returning: false, outDmg: 30 * player.mods.damageMult * player.mods.recallMult });
+    });
+  } else {
+    const m = new THREE.Mesh(new THREE.ConeGeometry(0.22, 1.0, 4), new THREE.MeshBasicMaterial({ color: currentEval.colorHex }));
+    m.rotation.x = Math.PI / 2; m.rotation.z = player.angle;
+    m.position.set(player.x + dirX * 1.0, 1.1 + (player.h || 0), player.z + dirZ * 1.0); dynamicGroup.add(m);
+    state.constructs.push({ kind: 'dagger', bound, mesh: m, x: m.position.x, z: m.position.z, vx: dirX * 22, vz: dirZ * 22, stuck: false, life: 8, returning: false, outDmg: 80 * player.mods.damageMult * player.mods.recallMult });
+    sfx.fire();
+  }
+  // Neue Konstrukte hängen kurz vor dem Körper, bis sie fertig geformt sind
+  state.constructs.forEach(c => {
+    if (before.has(c)) return;
+    c.formT = FORM_TIME; c.ox = c.x - player.x; c.oz = c.z - player.z; c.oy = c.mesh.position.y - (player.h || 0);
+  });
+}
+
+export function doRecycle() {
+  const { player } = state;
+  if (state.gameState !== 'playing') return;
+  // Lose Partikel kannst du immer rufen, Konstrukte erst ab Stufe 3
+  const active = player.stage < 3 ? [] : state.constructs.filter(c => !c.returning);
+  const loose = recallMotes();
+  if (active.length === 0 && !loose) return;
+  sfx.init(); sfx.snap(); flashActionEl('actRec');
+  if (active.length) { player.stats.recycles++; note('recycle'); }
+  active.forEach(c => { c.returning = true; c.stuck = false; });
+  spawnFct('RECYCLING!', player.x, 2.5, player.z, '#38bdf8', 13);
+}
+
+// Dreht zur Laufrichtung. Läufst du vom Gegner vor dir weg, gehst du rückwärts und behältst ihn im Blick
+function faceMovement(player, mx, mz, dt) {
+  const turnTo = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
+  let goal = Math.atan2(mx, mz), near = null, best = 9;
+  state.enemies.forEach(en => { const d = Math.hypot(en.x - player.x, en.z - player.z); if (d < best) { best = d; near = en; } });
+  if (near) {
+    const foe = Math.atan2(near.x - player.x, near.z - player.z);
+    if (player.blocking || Math.abs(turnTo(goal, foe)) > 2.2) goal = foe; // Schild bleibt beim Gegner
+  }
+  player.angle += turnTo(goal, player.angle) * Math.min(1, dt * 14);
+}
+
+const onRing = c => state.enemies.filter(en => Math.hypot(en.x - c.x, en.z - c.z) < 1.25 + en.r);
+
+export function symbiose() { doSymbiose(symApi()); }
+
+function symApi() {
+  return {
+    burst: (...args) => spawnBurst(...args),
+    damage: (...args) => damageEnemy(...args),
+    stun: (en, t) => { if (state.enemies.includes(en) && en.ai) stun(en, t); },
+    spend, particleCost, noParticles,
+    cover: (x, z, y) => pointInCover(x, z, 0.4, y),
+    hitCover: (cv, dmg) => damageCover(cv, dmg, false),
+    puddle: pd => triggerPuddleInteraction(pd, 'electric'),
+    smoke: (x, z) => smokeWall(x, z, 2.6, 3)
+  };
+}
+
+function routeApi() {
+  return {
+    burst: (...args) => spawnBurst(...args),
+    damage: (en, dmg, kind, kx, kz, label) => damageEnemy(en, dmg, kind, kx, kz, !!label, label),
+    stun: (en, t) => { if (state.enemies.includes(en) && en.ai) stun(en, t); },
+    shockPuddle: pd => triggerPuddleInteraction(pd, 'electric')
+  };
+}
+
+// Umlenken zieht Partikel aus dem gemeinsamen Pool und lässt dich kurz ungeschützt
+function payRoute(cost) {
+  const { player } = state;
+  if (!spend(cost[3] * player.mods.dashCost)) { noParticles(); return false; }
+  player.blocking = false; player.noBlockT = 0.3;
+  return true;
+}
+
+export function doDash() {
+  const { player, currentEval, keys, joyMove } = state;
+  if (state.gameState !== 'playing' || player.dashCd > 0 || player.stunTimer > 0) return;
+  sfx.init();
+  const type = routeOf(currentEval).legs, leg = ROUTES[type].leg;
+  if (!payRoute(leg)) return;
+  player.stats.dashes++; note('dash'); flashActionEl('actDash');
+
+  let mx = joyMove.active ? joyMove.dx : ((keys['KeyD'] || keys['ArrowRight'] ? 1 : 0) - (keys['KeyA'] || keys['ArrowLeft'] ? 1 : 0));
+  let mz = joyMove.active ? joyMove.dy : ((keys['KeyS'] || keys['ArrowDown'] ? 1 : 0) - (keys['KeyW'] || keys['ArrowUp'] ? 1 : 0));
+  if (Math.hypot(mx, mz) < 0.1) { mx = Math.sin(player.angle); mz = Math.cos(player.angle); }
+  else { const l = Math.hypot(mx, mz); mx /= l; mz /= l; }
+
+  player.dodgeFloor = 0; player.pulling = false;
+  player.dashCd = leg[4] * (player.stage === 4 ? 0.75 : 1) * player.mods.dashCdMult;
+  if (player.mods.vulnAfterDash) player.postDashVuln = 0.75;
+  player.model.bootMat.opacity = 0.95;
+  player.legT = 0.55;
+  legRoute(type, mx, mz, routeApi());
+  spawnBurst(player.x, 0.2, player.z, currentEval.colorHex, 9, 4, 0.3, 1.0);
+}
+
+export function doArm() {
+  const { player, currentEval } = state;
+  if (state.gameState !== 'playing' || player.armCd > 0 || player.stunTimer > 0) return;
+  if (player.stage < 2) { spawnFct('🔒 ARM-ROUTING AB STUFE 2!', player.x, 2.6, player.z, '#fbbf24', 13); return; }
+  sfx.init();
+  const type = routeOf(currentEval).arms;
+  if (!payRoute(ROUTES[type].arm)) return;
+  player.armCd = 3.0;
+  player.aimLock = 0.45;
+  player.swingMax = player.swing = 0.42; player.swingDir = 1; player.swingHeavy = false; player.swingId++;
+  armRoute(type, routeApi());
+}
+
+export function setStance(s) {
+  const { player } = state;
+  if (player.stance !== s) {
+    const baseDelay = player.stage === 1 ? 0.45 : player.stage === 2 ? 0.20 : player.stage === 3 ? 0.12 : 0.0;
+    player.stanceLock = Math.max(0, baseDelay + player.mods.stanceDelayAdd);
+  }
+  player.stance = s;
+  document.querySelectorAll('.mode-pill').forEach(p => p.classList.toggle('active', Number(p.dataset.stance) === s));
+  const mb = document.getElementById('mobStanceBtn');
+  mb.textContent = s === 0 ? 'KERN' : s === 1 ? 'BAL' : 'ÜBZ';
+  mb.className = `px-3.5 py-1.5 rounded-full text-xs font-black border-2 text-white shadow-lg touch-area ${s === 0 ? 'bg-sky-500/35 border-sky-400' : s === 1 ? 'bg-amber-500/30 border-amber-400' : 'bg-orange-500/35 border-orange-400'}`;
+  updateWeaponVisual();
+  sfx.ui();
+}
+
+const raycaster = new THREE.Raycaster();
+const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+const mouseVec2 = new THREE.Vector2();
+const aimVec3 = new THREE.Vector3();
+
+export function updateCombatStep(dt) {
+  const { player, currentEval, keys, joyMove, joyAim } = state;
+
+  // Verbrauchte Partikel kommen nur zurück, wenn du sie auf dem Feld holst
+  const cap = poolCap();
+  if (player.poolDelay > 0) player.poolDelay -= dt;
+  player.pool = Math.max(0, Math.min(cap, player.pool));
+  if (player.attackCd > 0) player.attackCd -= dt;
+  if (player.rmbCd > 0) player.rmbCd -= dt;
+  if (player.dashCd > 0) player.dashCd -= dt;
+  if (player.parryWindow > 0) player.parryWindow -= dt;
+  if (player.stanceLock > 0) player.stanceLock -= dt;
+  if (player.postDashVuln > 0) player.postDashVuln -= dt;
+
+  // Stufe 4: der Symbiose-Ring dreht sich
+  if (player.stage === 4) player.model.symbioseAura.rotation.z += dt * 2;
+  if (player.legT > 0) player.legT -= dt;
+
+  // Aim
+  if (state.deviceMode === 'desktop') {
+    mouseVec2.set(state.mouseNdc.x, state.mouseNdc.y);
+    raycaster.setFromCamera(mouseVec2, camera);
+    if (raycaster.ray.intersectPlane(groundPlane, aimVec3)) {
+      state.aimWorld.x = aimVec3.x; state.aimWorld.z = aimVec3.z;
+      player.angle = Math.atan2(aimVec3.x - player.x, aimVec3.z - player.z);
+    }
+  } else if (joyAim.active && Math.hypot(joyAim.dx, joyAim.dy) > 0.15) {
+    player.angle = Math.atan2(joyAim.dx, joyAim.dy); // Zielen, Schlag beim Loslassen
+  }
+
+  // Movement
+  let mx = 0, mz = 0;
+  if (state.deviceMode === 'mobile' && joyMove.active) { mx = joyMove.dx; mz = joyMove.dy; }
+  else {
+    if (keys['KeyW'] || keys['ArrowUp']) mz -= 1;
+    if (keys['KeyS'] || keys['ArrowDown']) mz += 1;
+    if (keys['KeyA'] || keys['ArrowLeft']) mx -= 1;
+    if (keys['KeyD'] || keys['ArrowRight']) mx += 1;
+  }
+
+  if (player.stunTimer > 0) { player.stunTimer -= dt; mx = 0; mz = 0; }
+  if (player.aimLock > 0) player.aimLock -= dt;
+  // Am Handy schaut die Figur dorthin, wohin du läufst. Nur beim Rückzug bleibt der Blick am Gegner
+  const aiming = state.aimHold || (joyAim.active && Math.hypot(joyAim.dx, joyAim.dy) > 0.15);
+  if (state.deviceMode === 'mobile' && !aiming && !(player.aimLock > 0) && Math.hypot(mx, mz) > 0.15) faceMovement(player, mx, mz, dt);
+  if (player.comboTimer > 0) player.comboTimer -= dt;
+  if (player.blocking) player.blockAge += dt;
+  // Knöpfe ausgrauen, wenn die Partikel nicht reichen
+  const legs = ROUTES[routeOf(currentEval).legs].leg, arms = ROUTES[routeOf(currentEval).arms].arm;
+  const short = (ids, amount) => ids.forEach(id => document.getElementById(id).classList.toggle('noparts', player.pool < amount));
+  short(['mobDashBtn', 'actDash'], particleCost(legs[3] * player.mods.dashCost) * 0.75);
+  short(['mobArmBtn'], particleCost(arms[3] * player.mods.dashCost) * 0.75);
+  short(['mobRmbBtn', 'actRmb'], particleCost(20 * player.mods.constructCost));
+  short(['mobSymBtn', 'actSym'], particleCost(SYM_COST));
+  if (player.symCd > 0) player.symCd -= dt;
+  const symTxt = player.symCd > 0 ? `${Math.ceil(player.symCd)}s` : 'FUSION';
+  const symLbl = document.getElementById('mobSymLbl');
+  if (symLbl.textContent !== symTxt) symLbl.textContent = symTxt;
+  let charge = state.chargeStart ? Math.min(1, (performance.now() - state.chargeStart) / player.mods.chargeMs) : 0;
+  aimArrow.scale.setScalar(1 + charge * 1.6);
+  aimArrow.material.color.setHex(charge >= 1 ? 0xffffff : currentEval.colorHex);
+  aimLine.visible = !!state.chargeStart || state.aimHold;
+  // Kurz vor Ende der Abklingzeit losgelassene Schläge nicht verschlucken
+  if (state.buffered) {
+    state.buffered.t -= dt;
+    if (player.attackCd <= 0 && player.stanceLock <= 0) { const b = state.buffered; state.buffered = null; player.angle = b.angle; doLmbAttack(b.heavy); }
+    else if (state.buffered.t <= 0) state.buffered = null;
+  }
+  player.model.shieldMesh.scale.setScalar(player.blocking ? 1.15 : 1);
+  player.model.shieldMesh.material.opacity = player.blocking ? 0.55 : 0.04;
+
+  // Auf einem Container bindet der Halt Partikel; ohne Vorrat rutschst du ab
+  if (player.perch) {
+    const cv = player.perch;
+    player.pool = Math.max(0, player.pool - 12 * dt);
+    if (!cv.alive || player.pool <= 1 || Math.abs(player.x - cv.x) > cv.w / 2 + 0.2 || Math.abs(player.z - cv.z) > cv.d / 2 + 0.2) player.perch = null;
+  }
+
+  if (player.glideT > 0) {
+    if (player.glideKind === 'hover') {
+      // Schwebeflug: senkrecht hoch; nur mit dem Stick treibst du langsam zur Seite
+      const l = Math.hypot(mx, mz);
+      const sp = l > 0.08 ? 6 * (state.puddles.some(pd => Math.hypot(player.x - pd.x, player.z - pd.z) < pd.r) ? 1.25 : 1) : 0;
+      const follow = Math.min(1, dt * 8);
+      player.vx += ((sp ? mx / l * sp : 0) - player.vx) * follow; player.vz += ((sp ? mz / l * sp : 0) - player.vz) * follow;
+    } else {
+      // Gleitflug: lenkbar, mit Schwung, über Deckungen hinweg
+      const l = Math.hypot(mx, mz);
+      if (l > 0.08) {
+        const turn = Math.min(1, dt * 4.5);
+        player.glideDx += (mx / l - player.glideDx) * turn; player.glideDz += (mz / l - player.glideDz) * turn;
+        const n = Math.hypot(player.glideDx, player.glideDz) || 1; player.glideDx /= n; player.glideDz /= n;
+      }
+      const fast = state.puddles.some(pd => Math.hypot(player.x - pd.x, player.z - pd.z) < pd.r) ? 1.25 : 1;
+      player.vx = player.glideDx * 10.5 * fast; player.vz = player.glideDz * 10.5 * fast;
+    }
+  } else if (player.dashTimer > 0) {
+    const part = player.pulling ? Math.min(1, player.dashTimer / dt) : 1;
+    player.dashTimer -= dt; player.vx = player.dashVx * part; player.vz = player.dashVz * part;
+  } else if (Math.hypot(mx, mz) > 0.08) {
+    const l = Math.hypot(mx, mz), sp = currentEval.speed * (player.stance === 0 ? 0.92 : 1.0) * (player.blocking ? 0.4 : state.chargeStart || (state.fusion && state.fusion.phase === 'fuse') ? 0.6 : 1)
+      * (routeOf(currentEval).legs === 'water' && state.covers.some(cv => !cv.alive && Math.abs(player.x - cv.x) < cv.w / 2 + 0.7 && Math.abs(player.z - cv.z) < cv.d / 2 + 0.7) ? 0.6 : 1)
+      ;
+    player.vx = (mx / l) * sp; player.vz = (mz / l) * sp;
+  } else {
+    // Nach dem Blitz-Sprint rutschst du weiter, nach dem Gleiten läuft der Film aus
+    if (player.slide > 0) player.slide -= dt;
+    const grip = player.slide > 0 ? 0.93 : 0.72;
+    player.vx *= grip; player.vz *= grip;
+  }
+
+  // Zustand an die Animation der Figur weitergeben
+  player.swing = Math.max(0, (player.swing || 0) - dt);
+  const fusing = state.fusion && state.fusion.phase === 'fuse';
+  const moveSpeed = Math.hypot(player.vx, player.vz);
+  Object.assign(player.model.pose, {
+    back: moveSpeed > 0.5 && (player.vx * Math.sin(player.angle) + player.vz * Math.cos(player.angle)) / moveSpeed < -0.35,
+    speed: player.dashTimer > 0 || player.glideT > 0 ? 0 : Math.hypot(player.vx, player.vz),
+    swing: player.swing > 0 ? 1 - player.swing / player.swingMax : -1, dir: player.swingDir || 1, heavy: !!player.swingHeavy,
+    charge: fusing ? state.fusion.k : state.chargeStart ? charge : 0, block: player.blocking, dash: player.dashTimer > 0.02, stun: player.stunTimer > 0,
+    glide: player.glideT > 0 ? Math.min(1, (player.glideMax - player.glideT) / 0.22, player.glideT / 0.3) : 0, hover: player.glideKind === 'hover'
+  });
+  player.model.bootMat.opacity += (0.28 - player.model.bootMat.opacity) * Math.min(1, dt * 6);
+  player.x += player.vx * dt; player.z += player.vz * dt;
+  if (player.pulling && player.dashTimer <= 0) { player.pulling = false; player.vx = player.vz = 0; }
+  // Im Sprung geht es über Deckungen hinweg
+  if (player.leapT > 0 || player.glideT > 0) {
+    player.x = Math.max(-ARENA_HALF + 1, Math.min(ARENA_HALF - 1, player.x));
+    player.z = Math.max(-ARENA_HALF + 1, Math.min(ARENA_HALF - 1, player.z));
+  } else resolveEntityCollisions(player);
+  applyHeight(player, dt, player.leapT > 0 || player.glideT > 0);
+
+  playerGroup.position.set(player.x, player.h, player.z);
+  updateRouting(dt, routeApi());
+  updateMotes(dt);
+  playerGroup.rotation.y = player.angle;
+  aimGroup.position.set(player.x + Math.sin(player.angle) * 2.1, player.h, player.z + Math.cos(player.angle) * 2.1);
+  aimGroup.rotation.y = player.angle;
+
+  if (state.gateOpen && player.z < -ARENA_HALF + 1.5 && Math.abs(player.x) < 2.4) { enterNextArena(); return; }
+
+  // Puddles
+  state.puddles.forEach(p => {
+    if (p.electricCd > 0) p.electricCd -= dt;
+    if (p.electricTimer > 0) p.electricTimer -= dt;
+    if (p.frozenTimer > 0) { p.frozenTimer -= dt; p.mat.color.setHex(0xbae6fd); p.mat.emissive.setHex(0x38bdf8); }
+    else if (p.electricTimer > 0) { p.mat.color.setHex(0x6b21a8); p.mat.emissive.setHex(0xa855f7); }
+    else { p.mat.color.setHex(0x0c4a6e); p.mat.emissive.setHex(0x082f49); }
+  });
+
+  // Constructs & Faden-Spannung
+  state.tetherLines.forEach(l => { scene.remove(l); l.geometry.dispose(); });
+  state.tetherLines = [];
+  for (let i = state.constructs.length - 1; i >= 0; i--) {
+    const c = state.constructs[i];
+    if (player.stage < 3) c.returning = true;
+    if (c.formT > 0 && !c.returning) {
+      c.formT -= dt;
+      c.x = player.x + c.ox; c.z = player.z + c.oz; c.mesh.position.set(c.x, (player.h || 0) + c.oy, c.z);
+      continue;
+    }
+    c.formT = 0; c.life -= dt;
+    if (c.kind === 'prism') c.mesh.rotation.y += dt * 3;
+    if (c.kind === 'cluster') c.mesh.rotation.z += dt * 6;
+    if (c.returning) {
+      const dx = player.x - c.x, dz = player.z - c.z, d = Math.hypot(dx, dz) || 1;
+      if (!c.retSpeed) {
+        // Kreis: wer beim Zurückziehen noch darauf steht, wird mitgerissen
+        if (c.kind === 'anchor') onRing(c).forEach(en => damageEnemy(en, c.backDmg, currentEval.t1.elem, 0, 0, true, 'SOG!'));
+        c.hit = new Set(); c.retSpeed = 5; c.mesh.position.y = Math.max(0.6, c.mesh.position.y);
+      }
+      c.retSpeed = Math.min(20, c.retSpeed + 18 * dt);
+      const step = Math.min(d, c.retSpeed * dt);
+      c.x += (dx / d) * step; c.z += (dz / d) * step;
+      c.mesh.position.set(c.x, c.mesh.position.y, c.z);
+      // Prisma und Metall-Cluster schlagen auf dem Rückweg zu
+      if (c.backDmg && c.kind !== 'anchor') [...state.enemies].forEach(en => {
+        if (c.hit.has(en) || Math.hypot(en.x - c.x, en.z - c.z) > en.r + 0.85) return;
+        c.hit.add(en);
+        damageEnemy(en, c.backDmg, c.kind === 'cluster' ? 'electric' : 'mind', 0, 0, true, c.kind === 'cluster' ? 'KIPP-PUNKT!' : 'SCHNITT!');
+        if (c.kind === 'cluster') state.hitstopTimer = 0.045;
+      });
+      if (d < 1.1) {
+        dynamicGroup.remove(c.mesh); state.constructs.splice(i, 1);
+        player.pool = Math.min(poolCap(), player.pool + (c.bound || 0));
+        spawnBurst(player.x, 1.2, player.z, currentEval.colorHex, 5, 2.5, 0.25, 1);
+        continue;
+      }
+      // Sichtbarer Strom hinter dem zurückfliegenden Konstrukt
+      if (Math.random() < dt * 30) spawnReturn(c.x, c.mesh.position.y, c.z, currentEval.colorHex, 7);
+    } else if (!c.stuck) {
+      c.x += c.vx * dt; c.z += c.vz * dt; c.mesh.position.set(c.x, c.mesh.position.y, c.z);
+      if (c.outDmg) {
+        const foe = state.enemies.find(en => Math.hypot(en.x - c.x, en.z - c.z) < en.r + 0.4 && Math.abs(c.mesh.position.y - 1.1 - (en.h || 0)) < 1.3);
+        const wall = pointInCover(c.x, c.z, 0.15, c.mesh.position.y);
+        state.puddles.forEach(pd => { if (currentEval.t1.elem === 'frost' && Math.hypot(c.x - pd.x, c.z - pd.z) < pd.r) triggerPuddleInteraction(pd, 'frost'); });
+        if (foe) {
+          damageEnemy(foe, c.outDmg, currentEval.t1.elem, c.vx / 22, c.vz / 22);
+        }
+        if (wall) damageCover(wall, c.outDmg, currentEval.t1.elem === 'frost');
+        if (foe || wall || c.life <= 0) { c.outDmg = 0; c.stuck = true; c.vx = 0; c.vz = 0; }
+      }
+      if (pointInCover(c.x, c.z, 0.25, c.mesh.position.y) || Math.abs(c.x) > ARENA_HALF - 0.8 || Math.abs(c.z) > ARENA_HALF - 0.8) { c.stuck = true; c.vx = 0; c.vz = 0; }
+      if (c.kind === 'prism' || c.kind === 'anchor' || c.kind === 'cluster') { c.vx *= 0.92; c.vz *= 0.92; if (Math.hypot(c.vx, c.vz) < 1.2) c.stuck = true; }
+    }
+    if (!c.returning && c.kind === 'prism') state.transformers.forEach(tf => { if (Math.hypot(tf.x - c.x, tf.z - c.z) < 2.6) triggerTransformer(tf, true); });
+    if (!c.returning && c.kind === 'anchor' && c.stuck) state.enemies.forEach(en => {
+      const dx = c.x - en.x, dz = c.z - en.z, d = Math.hypot(dx, dz);
+      if (d > 0.6 && d < 4.2 && en.type !== 'dummy' && en.type !== 'armorDummy') { en.x += dx / d * 1.6 * dt; en.z += dz / d * 1.6 * dt; }
+    });
+    if (c.kind === 'prism') {
+      const dist = Math.hypot(player.x - c.x, player.z - c.z), tense = dist > 11.5;
+      if (tense) player.pool = Math.max(0, player.pool - (dist - 11.5) * 0.45 * dt);
+      const line = new THREE.Line(
+        new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(player.x, 1.25, player.z), new THREE.Vector3(c.x, 1.25, c.z)]),
+        new THREE.LineBasicMaterial({ color: tense ? 0xef4444 : 0xfbbf24 })
+      );
+      scene.add(line); state.tetherLines.push(line);
+    }
+    // Liegende Konstrukte halten ihre Partikel, bis du sie zurückholst
+    if (c.stuck && Math.random() < dt * 3) spawnBurst(c.x, c.mesh.position.y - groundY(c.x, c.z), c.z, currentEval.colorHex, 1, 0.5, 0.45, 1.6);
+  }
+
+  // Liegende Kreise schaden, solange jemand darauf steht (bis ihre Kraft nachlässt)
+  state.enemies.forEach(en => { if (en.ringT > 0) en.ringT -= dt; });
+  state.constructs.forEach(c => {
+    if (!c.tickDmg || c.returning || !c.stuck) return;
+    const live = c.life > 0;
+    c.mesh.material.opacity = live ? 0.85 : 0.3;
+    if (!live) return;
+    c.mesh.rotation.z += dt * 2.5;
+    onRing(c).forEach(en => {
+      if (en.ringT > 0) return; // mehrere Kreise übereinander zählen nur einmal
+      en.ringT = 0.5;
+      damageEnemy(en, c.tickDmg, currentEval.t1.elem);
+    });
+  });
+
+  updateFormations(dt, currentEval);
+  updateSymbiose(dt, symApi());
+
+  // Projectiles
+  for (let i = state.projectiles.length - 1; i >= 0; i--) {
+    const p = state.projectiles[i]; p.life -= dt; p.x += p.vx * dt; p.z += p.vz * dt; p.y = (p.y ?? 1.05) + (p.vy || 0) * dt; p.mesh.position.set(p.x, p.y, p.z);
+    const hitCov = pointInCover(p.x, p.z, 0.15, p.y);
+    if (hitCov) { damageCover(hitCov, p.dmg, p.kind === 'frost'); dynamicGroup.remove(p.mesh); state.projectiles.splice(i, 1); continue; }
+    if (p.fromPlayer) {
+      state.puddles.forEach(pd => { if (p.kind === 'frost' && Math.hypot(p.x - pd.x, p.z - pd.z) < pd.r) triggerPuddleInteraction(pd, 'frost'); });
+      let hitEn = false;
+      for (const en of state.enemies) {
+        if (Math.hypot(en.x - p.x, en.z - p.z) < en.r + 0.4 && Math.abs(p.y - 1.05 - (en.h || 0)) < 1.3) { damageEnemy(en, p.dmg, p.kind); hitEn = true; break; }
+      }
+      if (hitEn || p.life <= 0) { dynamicGroup.remove(p.mesh); state.projectiles.splice(i, 1); }
+    } else {
+      if (Math.hypot(player.x - p.x, player.z - p.z) < player.r + 0.4 && Math.abs(p.y - 1.05 - (player.h || 0)) < 1.3) {
+        const result = damagePlayer(p.dmg, false, { x: p.x - p.vx, z: p.z - p.vz }, false);
+        if (result === 'parry') { p.fromPlayer = true; p.vx *= -1.4; p.vz *= -1.4; p.dmg *= 3; p.life = 1.2; p.kind = 'normal'; }
+        else if (result !== 'dodge') { dynamicGroup.remove(p.mesh); state.projectiles.splice(i, 1); }
+      }
+      else if (p.life <= 0) { dynamicGroup.remove(p.mesh); state.projectiles.splice(i, 1); }
+    }
+  }
+
+  // Brennende Gegner
+  [...state.enemies].forEach(en => {
+    if (!(en.burnT > 0)) return;
+    en.burnT -= dt; en.burnTick = (en.burnTick || 0) - dt;
+    if (en.burnTick <= 0 && en.burnT > 0) { en.burnTick = 0.7; spawnBurst(en.x, 1.4, en.z, 0xf97316, 3, 2, 0.3, 2); en.hp = Math.max(1, en.hp - 4); spawnFct('-4', en.x, 2.2, en.z, '#fb923c', 12); }
+  });
+
+  // Enemies
+  state.enemies.forEach(en => {
+    en.hpBar.scale.x = Math.max(0.01, en.hp / en.maxHp);
+    en.hpBarBg.lookAt(camera.position);
+    // Rückstoß ausgleiten lassen, Gegner beim Treffer kurz stauchen
+    en.x += en.kx * dt; en.z += en.kz * dt;
+    const damp = Math.exp(-10 * dt); en.kx *= damp; en.kz *= damp;
+    animateReaction(en, dt);
+    const squash = Math.max(0, en.hurtFlash) * 1.4, b = en.baseScale;
+    en.model.group.scale.set(b * (1 + squash), b * (1 - squash), b * (1 + squash));
+    resolveEntityCollisions(en);
+    if (en.hurtFlash > 0) { en.hurtFlash -= dt; en.model.torsoMat.emissive.setHex(0xffffff); en.model.torsoMat.emissiveIntensity = 0.7; }
+    else { en.model.torsoMat.emissive.setHex(0x000000); en.model.torsoMat.emissiveIntensity = 0; }
+    if (en.type === 'dummy' || en.type === 'armorDummy') return;
+    if (en.lagTimer > 0) { en.lagTimer -= dt; en.tele.material.opacity = 0; if (en.ai === 'windup') { en.ai = 'position'; en.atkTimer = 1; } return; }
+
+    let slowMult = 1.0;
+    state.puddles.forEach(p => { if (p.frozenTimer > 0 && Math.hypot(en.x - p.x, en.z - p.z) < p.r) { slowMult = 0.45; en.chillT = Math.max(en.chillT || 0, 0.3); } });
+    if (en.chillT > 0) { en.chillT -= dt; slowMult = Math.min(slowMult, 0.55); }
+    updateEnemyAI(en, dt, slowMult, {
+      burst: spawnBurst,
+      hitCover: (cov, dmg) => damageCover(cov, dmg),
+      hit: (dmg, src, unblockable) => damagePlayer(dmg * enemyPower(src), false, src, unblockable),
+      shoot: (src, ang) => {
+        const m = new THREE.Mesh(new THREE.SphereGeometry(0.28, 12, 10), new THREE.MeshBasicMaterial({ color: src.type === 'ghost' ? 0xc084fc : 0x22d3ee }));
+        const y = 1.05 + (src.h || 0), flight = Math.max(0.15, Math.hypot(player.x - src.x, player.z - src.z) / 14);
+        m.position.set(src.x, y, src.z); dynamicGroup.add(m);
+        state.projectiles.push({ fromPlayer: false, kind: src.type, mesh: m, x: src.x, z: src.z, vx: Math.sin(ang) * 14, vz: Math.cos(ang) * 14, dmg: src.dmg * enemyPower(src) * (src.type === 'ghost' ? 0.7 : 1), life: 1.6, y, vy: ((player.h || 0) + 1.05 - y) / flight });
+      }
+    });
+    updateIcons(en);
+    resolveEntityCollisions(en);
+    applyHeight(en, dt);
+    en.model.group.position.y = en.h + (en.type === 'ghost' ? 0.15 + Math.sin(performance.now() * 0.004) * 0.12 : 0);
+    en.model.group.position.x = en.x; en.model.group.position.z = en.z;
+    en.model.group.rotation.y = en.angle;
+  });
+
+  // FX cleanup
+  updateEffects(dt);
+  for (let i = state.particles.length - 1; i >= 0; i--) {
+    const p = state.particles[i]; p.life -= dt;
+    if (p.home) {
+      const q = p.mesh.position, dx = player.x - q.x, dy = player.h + 1.2 - q.y, dz = player.z - q.z, d = Math.hypot(dx, dy, dz);
+      p.speed += 30 * dt;
+      if (d < 0.4 || p.life <= 0) { dynamicGroup.remove(p.mesh); state.particles.splice(i, 1); continue; }
+      const step = Math.min(1, p.speed * dt / d);
+      q.x += dx * step; q.y += dy * step; q.z += dz * step;
+      continue;
+    }
+    p.vy -= p.grav * dt;
+    p.mesh.position.x += p.vx * dt; p.mesh.position.y = Math.max(0.08, p.mesh.position.y + p.vy * dt); p.mesh.position.z += p.vz * dt;
+    p.mesh.material.opacity = Math.max(0, p.life / p.maxLife) * (p.alpha || 1);
+    if (p.grow) p.mesh.scale.multiplyScalar(Math.max(0.5, 1 + p.grow * dt));
+    if (p.spin) p.mesh.rotation.z += p.spin * dt;
+    if (p.life <= 0) { dynamicGroup.remove(p.mesh); state.particles.splice(i, 1); }
+  }
+  for (let i = state.clouds.length - 1; i >= 0; i--) {
+    const c = state.clouds[i]; c.life -= dt; c.mesh.position.y += dt * 0.16; c.mesh.scale.setScalar(1 + (1 - c.life / c.maxLife) * 0.35);
+    if (c.life <= 0) { dynamicGroup.remove(c.mesh); state.clouds.splice(i, 1); }
+  }
+  for (let i = state.decals.length - 1; i >= 0; i--) {
+    const dc = state.decals[i]; dc.life -= dt; dc.mesh.material.opacity = Math.max(0, (dc.life / dc.maxLife) * 0.52);
+    if (dc.life <= 0) { dynamicGroup.remove(dc.mesh); state.decals.splice(i, 1); }
+  }
+  for (let i = state.arcLines.length - 1; i >= 0; i--) {
+    state.arcLines[i].life -= dt;
+    if (state.arcLines[i].life <= 0) { dynamicGroup.remove(state.arcLines[i].line); state.arcLines.splice(i, 1); }
+  }
+}
