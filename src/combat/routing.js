@@ -1,4 +1,5 @@
 // Körper-Routing (GDD Abschnitt 4): Partikel in Beine oder Arme umlenken, je nach Art anders
+import { outside } from '../world/bounds.js';
 import { state } from '../state.js';
 import { dynamicGroup, playerGroup } from '../world/arena3d.js';
 import { flat, flame, ball } from '../world/comicStyle.js';
@@ -82,11 +83,13 @@ export function legRoute(type, mx, mz, api) {
 
   if (type === 'fire') {
     sfx.fire();
-    const edge = 17 - 2.6;
-    const wall = Math.abs(p.z) > edge && Math.abs(mx) > 0.4 ? 'z' : Math.abs(p.x) > edge && Math.abs(mz) > 0.4 ? 'x' : null;
+    // Mitte des Gebiets, in dem man steht (einzelne Arena: 0/0)
+    const home = state.story ? state.story.areas.find(a => Math.abs(p.x - a.cx) <= 17 && Math.abs(p.z - a.cz) <= 17) : { cx: 0, cz: 0 };
+    const mid = { x: home ? home.cx : 0, z: home ? home.cz : 0 }, edge = 17 - 2.6;
+    const wall = !home ? null : Math.abs(p.z - mid.z) > edge && Math.abs(mx) > 0.4 ? 'z' : Math.abs(p.x - mid.x) > edge && Math.abs(mz) > 0.4 ? 'x' : null;
     if (wall) {
       // Wandlauf: an der Wand entlang, hoch über den Nahkämpfern
-      p[wall] = Math.sign(p[wall]) * 16.2;
+      p[wall] = mid[wall] + Math.sign(p[wall] - mid[wall]) * 16.2;
       p.dashVx = wall === 'z' ? Math.sign(mx) * 19 : 0; p.dashVz = wall === 'x' ? Math.sign(mz) * 19 : 0;
       p.dashTimer = p.leapT = p.leapMax = 0.6;
       spawnFct('WANDLAUF!', p.x, 3.2, p.z, '#ffb347', 16);
@@ -127,11 +130,11 @@ export function legRoute(type, mx, mz, api) {
 
 // Erster Halt in Schussrichtung: Deckung oder Arenawand
 export function threadAnchor(mx, mz) {
-  const p = state.player, lim = 17 - p.r;
+  const p = state.player;
   let x = p.x, z = p.z;
   for (let l = 0; l < 48; l += 0.25) {
     const nx = p.x + mx * l, nz = p.z + mz * l;
-    if (Math.abs(nx) > lim || Math.abs(nz) > lim) break;
+    if (outside(nx, nz, p.r)) break;
     // Deckung, an der man gerade lehnt, sperrt nur, wenn man in sie hinein zielt
     if (state.covers.some(c => c.alive && c !== p.perch && Math.abs(nx - c.x) < c.w / 2 + p.r && Math.abs(nz - c.z) < c.d / 2 + p.r
       && Math.hypot(nx - c.x, nz - c.z) < Math.hypot(p.x - c.x, p.z - c.z) + (Math.abs(p.x - c.x) < c.w / 2 + p.r && Math.abs(p.z - c.z) < c.d / 2 + p.r ? 0 : 99))) break;

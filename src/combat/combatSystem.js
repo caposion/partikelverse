@@ -1,7 +1,10 @@
+import { clampInside, outside } from '../world/bounds.js';
+import { updateStory, spawnSpots, stageAfter, nextDirName, isBossArea, record } from '../world/story.js';
+import { weaknessOf, weakMult, isWeakTarget, addBadge, updateBadge, STANCE_NAMES, STANCE_CSS } from './weakness.js';
 import { updateFormations, FORM_TIME } from '../world/swarm.js';
 import { doSymbiose, updateSymbiose, SYM_COST } from './symbiose.js';
 import { updateMotes, recallMotes } from './motes.js';
-import { ARENA_HALF, MAX_WAVES, state, poolCap } from '../state.js';
+import { MAX_WAVES, state, poolCap } from '../state.js';
 import { scene, camera, dynamicGroup, playerGroup, aimGroup, aimArrow, aimLine, clearGroup, setGate } from '../world/arena3d.js';
 import { loadArena, makeLayout } from '../world/arenaGen.js';
 import { makeParticle, formOf } from '../world/particleForm.js';
@@ -93,6 +96,7 @@ export function resetDynamicEntities() {
   state.particles = []; state.enemies = []; state.decals = []; state.arcLines = []; state.motes = [];
   state.player.pool = state.player.maxPool;
   state.tetherLines.forEach(l => { scene.remove(l); l.geometry.dispose(); }); state.tetherLines = [];
+  state.story = null;
   state.fcts.forEach(f => f.el.remove()); state.fcts = []; state.effects = [];
   resetRouting();
   state.gateOpen = false;
@@ -100,9 +104,7 @@ export function resetDynamicEntities() {
 }
 
 export function resolveEntityCollisions(ent) {
-  const lim = ARENA_HALF - ent.r;
-  ent.x = Math.max(-lim, Math.min(lim, ent.x));
-  ent.z = Math.max(-lim, Math.min(lim, ent.z));
+  clampInside(ent, ent.r);
   for (const c of state.covers) {
     if (!c.alive || c === ent.perch) continue;
     const cx = Math.max(c.x - c.w / 2, Math.min(ent.x, c.x + c.w / 2));
@@ -185,7 +187,7 @@ export function triggerTransformer(tf, isMind = false) {
   }
 }
 
-export function createEnemy(type, x, z, isEcho = false, customHp = null) {
+export function createEnemy(type, x, z, isEcho = false, customHp = null, small = false) {
   const cfg = {
     dummy:      { hp: 500, spd: 0,   col: 0x64748b, acc: 0x94a3b8, dmg: 0,  cd: 99,  shield: false },
     armorDummy: { hp: 500, spd: 0,   col: 0x38bdf8, acc: 0x7dd3fc, dmg: 0,  cd: 99,  shield: true },
@@ -200,6 +202,7 @@ export function createEnemy(type, x, z, isEcho = false, customHp = null) {
   if (isEcho) {
     model.group.traverse(o => { if (o.material) { o.material = o.material.clone(); o.material.transparent = true; o.material.opacity = 0.55; } });
   }
+  if (small) model.group.scale.multiplyScalar(0.66);
   model.group.position.set(x, 0, z);
   dynamicGroup.add(model.group);
 
@@ -211,7 +214,7 @@ export function createEnemy(type, x, z, isEcho = false, customHp = null) {
   dynamicGroup.add(tele);
 
   const barW = type === 'boss' ? 2.1 : 1.65;
-  const hpBarBg = new THREE.Mesh(new THREE.PlaneGeometry(barW, 0.22), new THREE.MeshBasicMaterial({ color: cfg.shield ? 0x0ea5e9 : 0x0f172a, side: THREE.DoubleSide }));
+  const hpBarBg = new THREE.Mesh(new THREE.PlaneGeometry(barW, 0.22), new THREE.MeshBasicMaterial({ color: cfg.shield && !small ? 0x0ea5e9 : 0x0f172a, side: THREE.DoubleSide }));
   hpBarBg.position.set(0, type === 'boss' ? 3.55 : 2.75, 0);
   model.group.add(hpBarBg);
   const hpInner = new THREE.Mesh(new THREE.PlaneGeometry(barW - 0.08, 0.14), new THREE.MeshBasicMaterial({ color: 0x0f172a, side: THREE.DoubleSide }));
@@ -220,15 +223,65 @@ export function createEnemy(type, x, z, isEcho = false, customHp = null) {
   hpBar.position.set(0, 0, 0.01); hpBarBg.add(hpBar);
 
   const en = {
-    type, x, z, r: type === 'boss' ? 0.95 : 0.7,
-    hp: maxHp, maxHp, spd: cfg.spd, dmg: cfg.dmg, cd: cfg.cd,
+    type, small, x, z, r: type === 'boss' ? 0.95 : small ? 0.48 : 0.7,
+    hp: maxHp, maxHp, spd: cfg.spd * (small ? 1.2 : 1), dmg: cfg.dmg * (small ? 0.4 : 1), cd: cfg.cd,
     atkTimer: 0.9 + Math.random() * 0.8, windupTimer: 0, windupMax: 0.58,
-    lagTimer: 0, hurtFlash: 0, animTime: 0, shieldActive: cfg.shield, isEcho, revealedTimer: 0,
+    lagTimer: 0, hurtFlash: 0, animTime: 0, shieldActive: cfg.shield && !small, isEcho, revealedTimer: 0,
     angle: 0, model, tele, hpBar, hpBarBg, kx: 0, kz: 0, baseScale: model.group.scale.x
   };
   initEnemyAI(en);
+  if (state.gameMode === 'story' && type !== 'dummy' && type !== 'armorDummy') addBadge(en, type === 'boss' ? 4.1 : 3.3);
   state.enemies.push(en);
   return en;
+}
+
+// Story: die Gegnergruppe eines Gebiets
+function spawnPack(area, pack) {
+  const kinds = [];
+  const add = (n = 0, ...args) => { for (let i = 0; i < n; i++) kinds.push(args); };
+  add(pack.boss, 'boss', pack.bossHp); add(pack.breaker, 'breaker', 180); add(pack.ghost, 'ghost', 120);
+  add(pack.small, 'breaker', 55, true); add(pack.spit, 'fluid', 45, true);
+  spawnSpots(area, kinds.length).forEach(([x, z], i) => {
+    const [type, hp, small] = kinds[i];
+    const en = createEnemy(type, x, z, false, Math.round(type === 'boss' ? hp : hp * pack.hpScale), small);
+    en.dmg *= pack.dmgScale;
+    en.atkTimer = 1 + Math.random() * 2.5;
+    spawnBurst(x, 1, z, 0xf43f5e, 6, 3, 0.4, 2);
+  });
+  const n = area.i + 1;
+  showToast(n === 1 ? 'Das Zeichen zeigt die Schwäche: ◆ Kern · ● Balance · ◯ Überzug'
+    : `Gebiet ${n}: ${area.name} – ${pack.boss ? 'BOSS' : state.enemies.length + ' Gegner'}`);
+}
+
+function storyCleared(n) {
+  const { player } = state;
+  state.projectiles.forEach(p => dynamicGroup.remove(p.mesh)); state.projectiles = [];
+  state.wave = n + 1;
+  record(n + 1);
+  const boss = isBossArea(n);
+  player.hp = Math.min(player.maxHp, player.hp + Math.round(player.maxHp * (boss ? 1 : 0.35)));
+  sfx.levelUp();
+  let text = boss ? `Boss besiegt! Voll geheilt – weiter nach ${nextDirName(state.story)}` : `Gebiet ${n} geschafft – weiter nach ${nextDirName(state.story)}`;
+  // Kleine Belohnung kurz vor jedem Boss: ein größerer Partikelvorrat
+  if (n % 5 === 4 && player.maxPool < 140) {
+    player.maxPool += 8; player.pool = Math.min(poolCap(), player.pool + 8);
+    text = `Belohnung: +8 Partikel! Weiter nach ${nextDirName(state.story)} zum Boss`;
+  }
+  showToast(text);
+  const stage = stageAfter(n);
+  if (stage && player.stage < stage) {
+    setPlayerStage(stage, true, spawnBurst);
+    if (stage >= 3) openPragungModal(false, null);
+  }
+}
+
+// Richtige Haltung holt liegende Partikel beim Gegner zurück
+function rewardStance(en) {
+  const { player } = state;
+  if (en.rewardSwing === player.swingId) return;
+  en.rewardSwing = player.swingId;
+  const mote = state.motes.find(m => !m.recall && Math.hypot(m.x - en.x, m.z - en.z) < 6);
+  if (mote) Object.assign(mote, { recall: true, speed: 3, accel: 18, wait: 0 });
 }
 
 export function spawnWave(w) {
@@ -256,6 +309,8 @@ export function spawnWave(w) {
   }
 }
 
+let ignoreWeak = false; // Symbiose wirkt gegen alles
+
 export function damageEnemy(en, dmg, kind = 'normal', kbX = 0, kbZ = 0, isBonus = false, bonusLabel = '') {
   if (en.hp <= 0) return;
   const { player } = state;
@@ -273,6 +328,19 @@ export function damageEnemy(en, dmg, kind = 'normal', kbX = 0, kbZ = 0, isBonus 
   if (en.dome) {
     if (bonusLabel === 'LEITFÄHIG!' || bonusLabel === 'ÜBERLADUNG!') breakDome(en);
     else { finalDmg *= 0.12; bonus = false; label = 'SCHILD!'; }
+  }
+
+  if (isWeakTarget(en) && !ignoreWeak && bonusLabel !== 'LEITFÄHIG!' && bonusLabel !== 'ÜBERLADUNG!') {
+    const m = weakMult(en, player.stance);
+    finalDmg *= m;
+    if (m < 1) {
+      bonus = false; label = 'SCHWACH';
+      if (!(en.hintT > 0)) {
+        en.hintT = 2.5;
+        const w = en.type === 'ghost' ? 2 : weaknessOf(en);
+        spawnFct(`${STANCE_NAMES[w]} hilft!`, en.x, 3.2, en.z, STANCE_CSS[w], 15);
+      }
+    } else rewardStance(en);
   }
 
   en.hp -= finalDmg;
@@ -429,7 +497,7 @@ function procSecond(en, dmg, dirX, dirZ) {
 
 // Ab Welle 3 etwas milder, Hologramm-Echos treffen nur schwach
 function enemyPower(en) {
-  return (en.isEcho ? 0.35 : 1) * (state.wave >= 3 && state.gameMode === 'run' ? 0.75 : 1);
+  return (en.isEcho ? 0.35 : 1) * (state.wave >= 3 && state.gameMode !== 'train' ? 0.75 : 1);
 }
 
 const stageCost = () => state.player.stage === 1 ? 1.35 : (state.player.stage === 4 ? 0.75 : 1.0);
@@ -495,7 +563,7 @@ export function damagePlayer(dmg, skipParry = false, source = null, unblockable 
     sfx.parry();
     spawnFct('PARADE!', player.x, 2.8, player.z, '#38bdf8', 19);
     spawnBurst(player.x, 1.2, player.z, 0x38bdf8, 16, 7.5, 0.42, 2.5);
-    if (source && source.ai) stun(source, 1.6);
+    if (source && source.ai) { stun(source, 1.6); source.openT = 4; }
     return 'parry';
   }
   let mult = (player.postDashVuln > 0 ? 1.2 : 1.0) * (player.mods.hitTaken || 1);
@@ -791,7 +859,7 @@ export function symbiose() { doSymbiose(symApi()); }
 function symApi() {
   return {
     burst: (...args) => spawnBurst(...args),
-    damage: (...args) => damageEnemy(...args),
+    damage: (...args) => { ignoreWeak = true; damageEnemy(...args); ignoreWeak = false; },
     stun: (en, t) => { if (state.enemies.includes(en) && en.ai) stun(en, t); },
     spend, particleCost, noParticles,
     cover: (x, z, y) => pointInCover(x, z, 0.4, y),
@@ -1000,8 +1068,7 @@ export function updateCombatStep(dt) {
   if (player.pulling && player.dashTimer <= 0) { player.pulling = false; player.vx = player.vz = 0; }
   // Im Sprung geht es über Deckungen hinweg
   if (player.leapT > 0 || player.glideT > 0) {
-    player.x = Math.max(-ARENA_HALF + 1, Math.min(ARENA_HALF - 1, player.x));
-    player.z = Math.max(-ARENA_HALF + 1, Math.min(ARENA_HALF - 1, player.z));
+    clampInside(player, 1);
   } else resolveEntityCollisions(player);
   applyHeight(player, dt, player.leapT > 0 || player.glideT > 0);
 
@@ -1012,7 +1079,7 @@ export function updateCombatStep(dt) {
   aimGroup.position.set(player.x + Math.sin(player.angle) * 2.1, player.h, player.z + Math.cos(player.angle) * 2.1);
   aimGroup.rotation.y = player.angle;
 
-  if (state.gateOpen && player.z < -ARENA_HALF + 1.5 && Math.abs(player.x) < 2.4) { enterNextArena(); return; }
+  if (state.gateOpen && player.z < -15.5 && Math.abs(player.x) < 2.4) { enterNextArena(); return; }
 
   // Puddles
   state.puddles.forEach(p => {
@@ -1075,7 +1142,7 @@ export function updateCombatStep(dt) {
         if (wall) damageCover(wall, c.outDmg, currentEval.t1.elem === 'frost');
         if (foe || wall || c.life <= 0) { c.outDmg = 0; c.stuck = true; c.vx = 0; c.vz = 0; }
       }
-      if (pointInCover(c.x, c.z, 0.25, c.mesh.position.y) || Math.abs(c.x) > ARENA_HALF - 0.8 || Math.abs(c.z) > ARENA_HALF - 0.8) { c.stuck = true; c.vx = 0; c.vz = 0; }
+      if (pointInCover(c.x, c.z, 0.25, c.mesh.position.y) || outside(c.x, c.z, 0.8)) { c.stuck = true; c.vx = 0; c.vz = 0; }
       if (c.kind === 'prism' || c.kind === 'anchor' || c.kind === 'cluster') { c.vx *= 0.92; c.vz *= 0.92; if (Math.hypot(c.vx, c.vz) < 1.2) c.stuck = true; }
     }
     if (!c.returning && c.kind === 'prism') state.transformers.forEach(tf => { if (Math.hypot(tf.x - c.x, tf.z - c.z) < 2.6) triggerTransformer(tf, true); });
@@ -1113,6 +1180,10 @@ export function updateCombatStep(dt) {
 
   updateFormations(dt, currentEval);
   updateSymbiose(dt, symApi());
+  if (state.gameMode === 'story') {
+    updateStory(dt, { spawnPack, cleared: storyCleared });
+    if (state.gameState !== 'playing') return; // Prägung oder Sieg unterbrechen den Schritt
+  }
 
   // Projectiles
   for (let i = state.projectiles.length - 1; i >= 0; i--) {
@@ -1147,6 +1218,7 @@ export function updateCombatStep(dt) {
   state.enemies.forEach(en => {
     en.hpBar.scale.x = Math.max(0.01, en.hp / en.maxHp);
     en.hpBarBg.lookAt(camera.position);
+    updateBadge(en, dt);
     // Rückstoß ausgleiten lassen, Gegner beim Treffer kurz stauchen
     en.x += en.kx * dt; en.z += en.kz * dt;
     const damp = Math.exp(-10 * dt); en.kx *= damp; en.kz *= damp;

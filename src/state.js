@@ -4,14 +4,15 @@ export const MAX_WAVES = 4;
 export const state = {
   selectedCharId: 'jonas',
   currentEval: null,
-  gameMode: 'run', // 'run' | 'train'
+  gameMode: 'run', // 'run' | 'train' | 'story'
   deviceMode: ('ontouchstart' in window || navigator.maxTouchPoints > 0) ? 'mobile' : 'desktop',
-  camPreset: 'alienation', // 'alienation' | 'brawl'
+  camFar: 1, // Kamera-Abstand (wächst bei Boss und Getümmel)
   gameState: 'menu', // 'menu' | 'editor' | 'playing' | 'upgrade' | 'victory' | 'defeat'
   editorStep: 1, // 1..4
   wave: 1,
   runSeed: 1,
   gateOpen: false,
+  story: null, // Gebiete und Fortschritt im Story-Modus
 
   hitstopTimer: 0,
   chargeStart: 0,

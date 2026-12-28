@@ -1,7 +1,8 @@
 // Arena-Generator: Arena 1 ist immer der Hafenkai, jede weitere wird neu gewürfelt
 import { ARENA_HALF } from '../state.js';
 import { mulberry32 } from '../data/dnaEngine.js';
-import { themeGroup, box, container, setArenaLook, buildArenaProps, clearGroup } from './arena3d.js';
+import { themeGroup, box, container, setArenaLook, buildArenaProps, clearGroup, setOpenWorld } from './arena3d.js';
+import { resetBounds } from './bounds.js';
 import { toon, flat, outline } from './comicStyle.js';
 import { DOCK } from './terrain.js';
 
@@ -99,6 +100,7 @@ function walls(theme) {
 // layout = null lädt den festen Hafenkai (Arena 1)
 export function loadArena(layout = null) {
   clearGroup(themeGroup);
+  resetBounds(); setOpenWorld(false);
   DOCK.on = layout ? layout.docks : true;
   setArenaLook(layout);
   if (layout) walls(layout.theme);

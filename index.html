@@ -87,7 +87,6 @@
     <!-- Top Right: Device, Camera, Audio, Editor, Menu -->
     <div id="hudTop" class="absolute top-3 right-3 flex flex-wrap justify-end gap-1.5 pointer-events-auto max-w-[46vw]">
       <button id="btnHudDevice" class="glass rounded-lg px-2.5 py-1.5 text-[11px] font-extrabold text-amber-300 hover:border-amber-400 transition">🖥️ Desktop</button>
-      <button id="btnCamToggle" class="glass rounded-lg px-2.5 py-1.5 text-[11px] font-bold text-sky-300 hover:text-white transition">Alienation 44°</button>
       <button id="btnAudioToggle" class="glass rounded-lg px-2.5 py-1.5 text-[11px] font-bold text-slate-200 transition" title="Ton: Musik und Effekte, nur Effekte, aus">🔊</button>
       <button id="btnHudEditor" class="glass rounded-lg px-2.5 py-1.5 text-[11px] font-bold text-violet-300 hover:border-violet-400 transition">🧬 Editor</button>
       <button id="btnHudLayout" class="glass rounded-lg px-2.5 py-1.5 text-[11px] font-bold text-lime-300 transition">✋ HUD</button>
@@ -214,6 +213,11 @@
     <div id="menuMode" class="menu-screen hidden flex flex-col items-center justify-center gap-4">
       <h2 class="menu-heading">Was möchtest du spielen?</h2>
       <div class="grid grid-cols-2 gap-3 w-full max-w-xl pointer-events-auto">
+        <button id="btnModeStory" class="glass rounded-2xl p-4 text-left col-span-2">
+          <div class="text-2xl mb-1">🗺️</div>
+          <div class="text-base font-black text-white">Story</div>
+          <div class="text-[11px] text-slate-300 mt-0.5">Endlose Welt, Gegner mit Schwächen, Boss alle 5 Gebiete.</div>
+        </button>
         <button id="btnModeRun" class="glass rounded-2xl p-4 text-left">
           <div class="text-2xl mb-1">⚔️</div>
           <div class="text-base font-black text-white">Mini-Run</div>
@@ -530,7 +534,7 @@
           <div class="text-xs font-black uppercase tracking-wider text-emerald-400 mb-2">✦ Organischer Weg (Partikel-Gedächtnis · Kein Malus)</div>
           <div id="organicGrid" class="flex flex-col gap-2"></div>
         </div>
-        <div class="rounded-xl bg-amber-950/25 border border-amber-500/35 p-3">
+        <div id="tattooBox" class="rounded-xl bg-amber-950/25 border border-amber-500/35 p-3">
           <div class="text-xs font-black uppercase tracking-wider text-amber-400 mb-2">⚡ Erzwungener Weg (Partikel-Tätowierer · Risiko &amp; 3D-Mal)</div>
           <div id="tattooGrid" class="flex flex-col gap-2"></div>
         </div>

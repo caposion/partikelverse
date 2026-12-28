@@ -123,8 +123,9 @@ export function updateEnemyAI(en, dt, slow, api) {
   // Abstand untereinander halten
   state.enemies.forEach(o => {
     if (o === en) return;
+    const gap = en.small || o.small ? 1.4 : 2.2;
     const ox = en.x - o.x, oz = en.z - o.z, od = Math.hypot(ox, oz);
-    if (od > 0.01 && od < 2.2) { en.x += ox / od * (2.2 - od) * dt * 2; en.z += oz / od * (2.2 - od) * dt * 2; }
+    if (od > 0.01 && od < gap) { en.x += ox / od * (gap - od) * dt * 2; en.z += oz / od * (gap - od) * dt * 2; }
   });
 
   // Im Rauch verlieren sie dich und greifen nicht neu an
@@ -132,8 +133,9 @@ export function updateEnemyAI(en, dt, slow, api) {
 
   // Nur wenige greifen gleichzeitig an, die anderen suchen die Flanke
   // Bis Welle 2 greift genau einer an, danach höchstens ein Nah- und ein Fernkämpfer
-  const attackers = state.enemies.filter(o => o !== en && (o.ai === 'engage' || o.ai === 'windup') && (state.wave < 3 || !!RANGED[o.type] === !!ranged)).length;
-  const maxAttackers = 1;
+  const story = state.gameMode === 'story';
+  const attackers = state.enemies.filter(o => o !== en && (o.ai === 'engage' || o.ai === 'windup') && ((state.wave < 3 && !story) || !!RANGED[o.type] === !!ranged)).length;
+  const maxAttackers = story && !ranged ? 3 : 1; // kleine Gegner drängen zu dritt heran
 
   if (en.ai === 'stunned') {
     if (en.t <= 0) { en.ai = 'retreat'; en.t = 0.8; }

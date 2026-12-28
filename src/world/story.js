@@ -1,0 +1,296 @@
+// Story-Modus: endlos neu gewürfelte Gebiete in wechselnden Formen, über Durchgänge verbunden
+import { ARENA_HALF, state, poolCap } from '../state.js';
+import { mulberry32 } from '../data/dnaEngine.js';
+import { makeLayout, loadArena } from './arenaGen.js';
+import { themeGroup, worldGroup, dynamicGroup, box, addFloor, setOpenWorld, followFocus, setArenaLook, buildArenaProps } from './arena3d.js';
+import { world, outside } from './bounds.js';
+import { DOCK } from './terrain.js';
+import { flat } from './comicStyle.js';
+
+const THREE = window.THREE;
+const SPACING = 40, GATE = 7, H = ARENA_HALF;
+export const ZONE = 5; // Gebiete je Zone, am Ende steht ein Boss
+const DIRS = { n: [0, -1, 'Norden'], e: [1, 0, 'Osten'], w: [-1, 0, 'Westen'] };
+const opposite = { n: 's', s: 'n', e: 'w', w: 'e' };
+
+// ---------- Fortschritt ----------
+const STAGE_AT = { 3: 2, 8: 3, 15: 4 };
+export const stageAfter = cleared => STAGE_AT[cleared] || 0;
+export function stageProgress(cleared, stage) {
+  const from = [0, 0, 3, 8][stage], to = [3, 3, 8, 15][stage];
+  return stage >= 4 ? 100 : Math.max(0, Math.min(99, (cleared - from) / (to - from) * 100));
+}
+export const isBossArea = n => n % ZONE === 0;
+
+// Gegnergruppe für Gebiet n (ab 1), wird mit jeder Zone größer und stärker
+export function packFor(n) {
+  const zone = Math.floor((n - 1) / ZONE), pos = (n - 1) % ZONE;
+  const hpScale = 1 + Math.max(0, n - 5) * 0.06, dmgScale = Math.min(1.8, 1 + Math.max(0, n - 5) * 0.025);
+  const early = [{ small: 5 }, { small: 6, spit: 2 }, { small: 6, spit: 2, breaker: 1 }, { small: 7, spit: 2, ghost: 1 }];
+  let pack;
+  if (isBossArea(n)) pack = { boss: 1, small: 4 + Math.min(zone, 4), spit: Math.min(zone, 2), bossHp: [520, 760, 1100][zone] || 1100 + (zone - 2) * 220 };
+  else if (n < ZONE) pack = early[pos];
+  else pack = { small: 6 + pos + Math.min(zone, 2), spit: 2 + Math.min(zone, 2), breaker: Math.min(3, zone + (pos > 1 ? 1 : 0)), ghost: pos > 0 ? Math.min(2, zone) : 0 };
+  return { ...pack, hpScale, dmgScale };
+}
+
+// ---------- Weg ----------
+// Nur nach Norden, Osten oder Westen, nie direkt zurück: so überlappt auch endlos nichts
+function extendPath(s, upTo) {
+  while (s.dirs.length <= upTo) {
+    const last = s.dirs[s.dirs.length - 1];
+    const options = ['n', 'e', 'w'].filter(d => !(d === 'e' && last === 'w') && !(d === 'w' && last === 'e'));
+    const d = options[Math.floor(s.rng() * options.length)];
+    const [x, z] = s.cells[s.cells.length - 1];
+    s.dirs.push(d); s.cells.push([x + DIRS[d][0], z + DIRS[d][1]]);
+  }
+}
+export function makePath(seed, length = 6) {
+  const s = newPath(seed);
+  extendPath(s, length - 2);
+  return { cells: s.cells, dirs: s.dirs };
+}
+const newPath = seed => ({ rng: mulberry32((seed ^ 0x5f3759df) >>> 0), cells: [[0, 0]], dirs: [] });
+
+// ---------- Formen (Rechtecke [x0, x1, z0, z1] um die Gebietsmitte) ----------
+const flip = ([x0, x1, z0, z1]) => [z0, z1, x0, x1];
+const ARMS = { n: [-8, 8, -H, 0], s: [-8, 8, 0, H], e: [0, H, -8, 8], w: [-H, 0, -8, 8] };
+export const SHAPES = {
+  platz: { name: 'Platz', rects: () => [[-H, H, -H, H]] },
+  gasse: { name: 'Lange Gasse', straight: true, rects: (sides, alongX) => [[-8, 8, -H, H]].map(r => alongX ? flip(r) : r) },
+  winkel: { name: 'Winkel', turn: true, rects: sides => [[-8, 8, -8, 8], ...sides.map(d => ARMS[d])] },
+  kreuz: { name: 'Kreuzung', rects: () => [[-7.5, 7.5, -H, H], [-H, H, -7.5, 7.5]] },
+  hof: { name: 'Ringhof', rects: () => [[-H, H, -H, -5.5], [-H, H, 5.5, H], [-H, -5.5, -H, H], [5.5, H, -H, H]] },
+  stege: { name: 'Stege', straight: true, rects: (sides, alongX) => [[-13, 13, 6, H], [-13, 13, -H, -6], [-9, 9, -9, 9]].map(r => alongX ? flip(r) : r) }
+};
+
+function pickShape(s, i, entry, exit) {
+  if (i === 0 || isBossArea(i + 1)) return 'platz';
+  const straight = entry === opposite[exit], before = s.shapeOf[i - 1];
+  const rng = mulberry32((s.seed + i * 104729) >>> 0);
+  const options = Object.keys(SHAPES).filter(k => k !== before && (straight ? !SHAPES[k].turn : !SHAPES[k].straight));
+  return options[Math.floor(rng() * options.length)];
+}
+
+const inside = (rects, x, z, m = 0) => rects.some(([x0, x1, z0, z1]) => x >= x0 + m && x <= x1 - m && z >= z0 + m && z <= z1 - m);
+const rectAt = (cx, cz, [x0, x1, z0, z1]) => ({ x0: cx + x0, x1: cx + x1, z0: cz + z0, z1: cz + z1 });
+
+// Raster aus allen Kanten: ergibt Bodenfelder ohne Überlappung und die Außenkanten für Mauern
+function buildShell(area, open) {
+  const { cx, cz, rects, layout, group } = area, colors = layout.theme.colors;
+  const marks = i => [...new Set(rects.flatMap(r => [r[i], r[i + 1]]))].sort((a, b) => a - b);
+  const xs = marks(0), zs = marks(2);
+  const filled = (i, j) => i >= 0 && j >= 0 && i < xs.length - 1 && j < zs.length - 1 && inside(rects, (xs[i] + xs[i + 1]) / 2, (zs[j] + zs[j + 1]) / 2);
+  const height = { n: 2.6, e: 1.7, w: 1.7, s: 0.7 };
+  let count = 0;
+
+  const wall = (side, from, to, at) => {
+    const alongX = side === 'n' || side === 's', out = side === 'n' || side === 'w' ? -0.6 : 0.6;
+    const outer = Math.abs(at) === H;
+    // Lücke für den Durchgang
+    const pieces = outer && open.includes(side) ? [[from, Math.min(to, -GATE / 2)], [Math.max(from, GATE / 2), to]] : [[from, to]];
+    pieces.forEach(([a, b]) => {
+      if (b - a < 0.4) return;
+      const n = Math.ceil((b - a) / 4.5), len = (b - a) / n;
+      for (let k = 0; k < n; k++, count++) {
+        const mid = a + len * (k + 0.5), h = (outer ? height[side] : 1.1) * (count % 2 ? 1 : 0.85);
+        box(group, alongX ? len - 0.12 : 1.2, h, alongX ? 1.2 : len - 0.12, colors[count % colors.length],
+          cx + (alongX ? mid : at + out), h / 2, cz + (alongX ? at + out : mid), 0.07);
+      }
+    });
+  };
+
+  for (let i = 0; i < xs.length - 1; i++) {
+    for (let j = 0; j < zs.length - 1; j++) {
+      if (!filled(i, j)) continue;
+      addFloor(layout.theme, cx + (xs[i] + xs[i + 1]) / 2, cz + (zs[j] + zs[j + 1]) / 2, xs[i + 1] - xs[i], zs[j + 1] - zs[j], group, cx, cz);
+      if (!filled(i, j - 1)) wall('n', xs[i], xs[i + 1], zs[j]);
+      if (!filled(i, j + 1)) wall('s', xs[i], xs[i + 1], zs[j + 1]);
+      if (!filled(i - 1, j)) wall('w', zs[j], zs[j + 1], xs[i]);
+      if (!filled(i + 1, j)) wall('e', zs[j], zs[j + 1], xs[i + 1]);
+    }
+  }
+}
+
+// Sperre im Durchgang; Pfosten werden grün, sobald er offen ist
+function buildBarrier(parent, x, z, alongX) {
+  const bars = new THREE.Group(), lamps = [];
+  for (let i = 0; i < 6; i++) {
+    const o = -GATE / 2 + (i + 0.5) * GATE / 6;
+    box(bars, 0.28, 2.6, 0.28, 0x6b3b36, alongX ? x + o : x, 1.3, alongX ? z : z + o, 0.05);
+  }
+  box(bars, alongX ? GATE : 0.24, 0.3, alongX ? 0.24 : GATE, 0x6b3b36, x, 2.2, z, 0.05);
+  parent.add(bars);
+  [-1, 1].forEach(s => {
+    const px = alongX ? x + s * (GATE / 2 + 0.3) : x, pz = alongX ? z : z + s * (GATE / 2 + 0.3);
+    box(parent, 0.7, 3.4, 0.7, 0x2a2d33, px, 1.7, pz, 0.08);
+    const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.28, 12, 10), new THREE.MeshBasicMaterial({ color: 0xb8473c }));
+    lamp.position.set(px, 3.65, pz); parent.add(lamp); lamps.push(lamp);
+  });
+  return { bars, lamps };
+}
+
+// Verbindung vom Gebiet i zum nächsten
+function buildPassage(area, dir) {
+  const [dx, dz, name] = DIRS[dir], alongX = dz !== 0, { cx, cz, group, layout } = area;
+  const mx = cx + dx * SPACING / 2, mz = cz + dz * SPACING / 2, len = SPACING - H * 2;
+  addFloor(layout.theme, mx, mz, alongX ? GATE : len, alongX ? len : GATE, group, cx, cz);
+  [-1, 1].forEach(s => box(group, alongX ? 0.6 : len - 1.2, 0.9, alongX ? len - 1.2 : 0.6, 0x3b414c,
+    mx + (alongX ? s * (GATE / 2 + 0.3) : 0), 0.45, mz + (alongX ? 0 : s * (GATE / 2 + 0.3)), 0.05));
+  const barrier = buildBarrier(group, cx + dx * (H + 0.6), cz + dz * (H + 0.6), alongX);
+  // Der Durchgang ragt in beide Gebiete hinein, damit man ohne Kante hindurchläuft
+  const reach = len / 2 + 2.5, hx = alongX ? GATE / 2 : reach, hz = alongX ? reach : GATE / 2;
+  return { dir, name, x: mx, z: mz, barrier, open: false, rect: { x0: mx - hx, x1: mx + hx, z0: mz - hz, z1: mz + hz } };
+}
+
+// Zone = ein gemeinsames Aussehen für 5 Gebiete
+const zoneTheme = (s, i) => makeLayout(Math.floor(i / ZONE) + 2, s.seed).theme;
+
+function buildArea(s, i) {
+  extendPath(s, i);
+  const [gx, gz] = s.cells[i], cx = gx * SPACING, cz = gz * SPACING;
+  const exit = s.dirs[i], entry = i > 0 ? opposite[s.dirs[i - 1]] : null;
+  const shape = pickShape(s, i, entry, exit), sides = [exit, entry].filter(Boolean);
+  s.shapeOf[i] = shape;
+  const alongX = exit === 'e' || exit === 'w';
+  const rects = SHAPES[shape].rects(sides, alongX);
+
+  // Deckungen, Pfützen und Trafos nur dort, wo auch Boden ist
+  const raw = makeLayout(i + 2, s.seed);
+  const fits = (x, z, hw, hd) => [[-1, -1], [1, -1], [-1, 1], [1, 1]].every(([a, b]) => inside(rects, x + a * hw, z + b * hd));
+  const layout = {
+    ...raw, theme: zoneTheme(s, i), docks: false,
+    covers: raw.covers.filter(c => fits(c.x, c.z, c.w / 2 + 0.4, c.d / 2 + 0.4)),
+    puddles: raw.puddles.filter(p => inside(rects, p.x, p.z, 1.5)),
+    transformers: raw.transformers.filter(t => fits(t.x, t.z, 1.2, 1))
+  };
+
+  const group = new THREE.Group(); themeGroup.add(group);
+  const area = { i, cx, cz, shape, name: SHAPES[shape].name, rects, walk: rects.map(r => rectAt(cx, cz, r)), layout, group };
+  buildShell(area, sides);
+
+  const marks = [worldGroup.children.length, state.covers.length, state.puddles.length, state.transformers.length];
+  buildArenaProps(layout, cx, cz, i > 0);
+  area.props = i > 0 ? worldGroup.children.slice(marks[0]) : worldGroup.children.slice();
+  area.covers = state.covers.slice(i > 0 ? marks[1] : 0);
+  area.puddles = state.puddles.slice(i > 0 ? marks[2] : 0);
+  area.transformers = state.transformers.slice(i > 0 ? marks[3] : 0);
+  area.passage = buildPassage(area, exit);
+  s.areas.push(area);
+  return area;
+}
+
+export const areaAt = (s, i) => s.areas.find(a => a.i === i);
+
+function refreshBounds(s) {
+  world.rects = s.areas.flatMap(a => a.passage.open ? [...a.walk, a.passage.rect] : a.walk);
+}
+
+// Weit zurückliegende Gebiete entfernen, damit es flüssig bleibt
+function dropArea(s, i) {
+  const a = areaAt(s, i);
+  if (!a) return;
+  s.areas.splice(s.areas.indexOf(a), 1);
+  themeGroup.remove(a.group);
+  a.props.forEach(o => worldGroup.remove(o));
+  state.covers = state.covers.filter(c => !a.covers.includes(c));
+  state.puddles = state.puddles.filter(c => !a.puddles.includes(c));
+  state.transformers = state.transformers.filter(c => !a.transformers.includes(c));
+  // Der Rückweg ist ab hier zu
+  const next = areaAt(s, i + 1), [dx, dz] = DIRS[s.dirs[i]];
+  buildBarrier(next.group, next.cx - dx * (H + 0.6), next.cz - dz * (H + 0.6), dz !== 0);
+  refreshBounds(s);
+  // Partikel, die dort lagen oder in Konstrukten steckten, kehren in den Körper zurück
+  const p = state.player;
+  state.motes = state.motes.filter(m => {
+    if (!outside(m.x, m.z, 0)) return true;
+    p.pool = Math.min(poolCap(), p.pool + m.amount); dynamicGroup.remove(m.mesh); return false;
+  });
+  state.constructs = state.constructs.filter(c => {
+    if (!outside(c.x, c.z, 0)) return true;
+    p.pool = Math.min(poolCap(), p.pool + (c.bound || 0)); dynamicGroup.remove(c.mesh); return false;
+  });
+}
+
+export function buildStory(seed) {
+  loadArena();
+  DOCK.on = false;
+  const s = { ...newPath(seed), seed, areas: [], shapeOf: [], area: 0, active: false, cleared: 0, t: 0, zone: 0 };
+  state.story = s;
+  setArenaLook({ theme: zoneTheme(s, 0), docks: false });
+  setOpenWorld(true);
+  buildArea(s, 0);
+  buildArea(s, 1);
+  refreshBounds(s);
+
+  const arrow = new THREE.Mesh(new THREE.ConeGeometry(0.45, 1.3, 4), flat(0x6ee7b7, 0.9));
+  arrow.visible = false; themeGroup.add(arrow);
+  s.arrow = arrow;
+  return s;
+}
+
+function openPassage(s, i) {
+  const p = areaAt(s, i).passage;
+  p.open = true; p.barrier.bars.visible = false;
+  p.barrier.lamps.forEach(l => l.material.color.setHex(0x34d399));
+  refreshBounds(s);
+}
+
+// Richtung zum nächsten Gebiet (für die Anzeige)
+export const nextDirName = s => DIRS[s.dirs[s.area - 1]][2];
+
+// Gegner im Gebiet verteilen: auf festem Boden, nicht in Deckungen, nicht direkt neben dem Spieler
+export function spawnSpots(area, count, rng = Math.random) {
+  const spots = [], p = state.player;
+  for (let tries = 0; tries < 900 && spots.length < count; tries++) {
+    const lx = (rng() - 0.5) * 31, lz = (rng() - 0.5) * 31, x = area.cx + lx, z = area.cz + lz;
+    if (!inside(area.rects, lx, lz, 1.2)) continue;
+    if (Math.hypot(x - p.x, z - p.z) < (tries < 600 ? 11 : 6)) continue;
+    if (state.covers.some(c => c.alive && Math.abs(x - c.x) < c.w / 2 + 1 && Math.abs(z - c.z) < c.d / 2 + 1)) continue;
+    if (spots.some(o => Math.hypot(o[0] - x, o[1] - z) < (tries < 600 ? 2.2 : 1.2))) continue;
+    spots.push([x, z]);
+  }
+  return spots;
+}
+
+// Ablauf: Gebiet betreten → Gegner erscheinen → alle besiegt → nächster Durchgang öffnet
+export function updateStory(dt, api) {
+  const s = state.story, p = state.player;
+  if (!s) return;
+  s.t += dt;
+  followFocus(p.x, p.z);
+  const area = areaAt(s, s.area);
+  if (!s.active && s.cleared === s.area && Math.abs(p.x - area.cx) < H - 2.5 && Math.abs(p.z - area.cz) < H - 2.5) {
+    s.active = true;
+    if (!areaAt(s, s.area + 1)) buildArea(s, s.area + 1); // das nächste Stück Welt ist schon zu sehen
+    dropArea(s, s.area - 2);
+    refreshBounds(s);
+    const zone = Math.floor(s.area / ZONE);
+    if (zone !== s.zone) { s.zone = zone; setArenaLook({ theme: zoneTheme(s, s.area), docks: false }); }
+    api.spawnPack(area, packFor(s.area + 1));
+  } else if (s.active && state.enemies.length === 0) {
+    s.active = false; s.cleared = s.area + 1;
+    openPassage(s, s.area); s.area++;
+    api.cleared(s.cleared);
+  }
+  // Pfeil zeigt den Weg zum nächsten Gebiet
+  const from = !s.active && s.cleared === s.area && s.area > 0 ? areaAt(s, s.area - 1) : null;
+  s.arrow.visible = !!from;
+  if (from) {
+    // Solange man im alten Gebiet ist, zum Durchgang, danach ins neue Gebiet
+    const inOld = Math.abs(p.x - from.cx) <= H - 1 && Math.abs(p.z - from.cz) <= H - 1;
+    const target = areaAt(s, s.area);
+    const goal = inOld ? from.passage : { x: target.cx, z: target.cz };
+    const ang = Math.atan2(goal.x - p.x, goal.z - p.z), r = 2.4 + Math.sin(s.t * 6) * 0.25;
+    s.arrow.position.set(p.x + Math.sin(ang) * r, 0.4, p.z + Math.cos(ang) * r);
+    s.arrow.rotation.set(Math.PI / 2, 0, -ang);
+  }
+}
+
+// ---------- Rekord ----------
+const KEY = 'partikelverse_record';
+export function record(depth = 0) {
+  let best = 0;
+  try { best = Number(localStorage.getItem(KEY)) || 0; if (depth > best) localStorage.setItem(KEY, String(depth)); } catch (e) { /* ohne Speicher kein Rekord */ }
+  return Math.max(best, depth);
+}

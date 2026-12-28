@@ -1,7 +1,8 @@
 // Symbiose-Spezialangriff (ab Stufe 4): beide Partikelarten verschmelzen vor dem Körper zu einer Kugel
-import { ARENA_HALF, state } from '../state.js';
+import { state } from '../state.js';
 import { dynamicGroup } from '../world/arena3d.js';
 import { makeParticle } from '../world/particleForm.js';
+import { outside } from '../world/bounds.js';
 import { addEffect } from './effects.js';
 import { sfx, spawnFct, flashActionEl } from '../ui/hud.js';
 
@@ -76,7 +77,7 @@ export function updateSymbiose(dt, api) {
   });
   const wall = api.cover(f.x, f.z, f.y);
   if (wall) api.hitCover(wall, 200);
-  if (wall || f.flown >= RANGE || Math.abs(f.x) > ARENA_HALF - 0.8 || Math.abs(f.z) > ARENA_HALF - 0.8) explode(f, api);
+  if (wall || f.flown >= RANGE || outside(f.x, f.z, 0.8)) explode(f, api);
 }
 
 // Die Eigenschaft beider Talente wirkt auf alle im Einschlag

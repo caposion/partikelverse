@@ -1,7 +1,8 @@
 // Verbrauchte Partikel fallen aufs Feld und bleiben dort, bis du sie einsammelst oder mit REC rufst
-import { ARENA_HALF, state, poolCap, boundParticles } from '../state.js';
+import { state, poolCap, boundParticles } from '../state.js';
 import { dynamicGroup } from '../world/arena3d.js';
 import { groundY } from '../world/terrain.js';
+import { clampInside } from '../world/bounds.js';
 import { makeParticle } from '../world/particleForm.js';
 import { sfx } from '../ui/audio.js';
 
@@ -15,9 +16,9 @@ const blocked = (x, z) => state.covers.some(c => c.alive && Math.abs(x - c.x) < 
 
 // Liegeplatz neben dem Trefferpunkt; aus Containern wird Richtung Spieler herausgeschoben
 function restSpot(x, z) {
-  const p = state.player, lim = ARENA_HALF - 0.9;
-  let tx = x + (Math.random() - 0.5) * 2.2, tz = z + (Math.random() - 0.5) * 2.2;
-  tx = Math.max(-lim, Math.min(lim, tx)); tz = Math.max(-lim, Math.min(lim, tz));
+  const p = state.player, spot = { x: x + (Math.random() - 0.5) * 2.2, z: z + (Math.random() - 0.5) * 2.2 };
+  clampInside(spot, 0.9);
+  let tx = spot.x, tz = spot.z;
   for (let i = 0; i < 12 && blocked(tx, tz); i++) { tx += (p.x - tx) * 0.2; tz += (p.z - tz) * 0.2; }
   return [tx, tz];
 }

@@ -1,3 +1,4 @@
+import { buildStory } from './world/story.js';
 import { state } from './state.js';
 import { loadCustomChars, getCharById } from './data/universeData.js';
 import { evaluateChar } from './data/dnaEngine.js';
@@ -28,7 +29,7 @@ function showMenu(screen) {
 
 function chooseMode(mode) {
   state.gameMode = mode;
-  document.getElementById('menuModeLabel').textContent = mode === 'run' ? 'Mini-Run · 4 Wellen' : 'Freies Training';
+  document.getElementById('menuModeLabel').textContent = mode === 'run' ? 'Mini-Run · 4 Wellen' : mode === 'story' ? 'Story · Endlos' : 'Freies Training';
   sfx.init(); sfx.ui();
   showMenu('menuChar');
 }
@@ -109,7 +110,9 @@ function startGame() {
   setStance(1);
   syncStageVisuals();
   state.gameState = 'playing';
-  spawnWave(1);
+  // Story: die Welt wird gebaut, die Gegner erscheinen beim Betreten der Gebiete
+  if (state.gameMode === 'story') buildStory(state.runSeed);
+  else spawnWave(1);
   showStageBanner(1, 'STUFE 1: ERWACHEN');
   showToast(`${leg[0]}: ${leg[1]} · ${arm[0]} (ab Stufe 2): ${arm[1]}`);
   updateHud();
@@ -124,11 +127,6 @@ function wireUiButtons() {
   document.getElementById('btnOpenEditor').onclick = () => openEditor(null);
   document.getElementById('btnHudEditor').onclick = () => openEditor(getCharById(state.selectedCharId));
 
-  document.getElementById('btnCamToggle').onclick = () => {
-    state.camPreset = state.camPreset === 'alienation' ? 'brawl' : 'alienation';
-    document.getElementById('btnCamToggle').textContent = state.camPreset === 'alienation' ? 'Alienation 44°' : 'Brawl Stars 58°';
-    sfx.ui();
-  };
   document.getElementById('btnAudioToggle').onclick = () => {
     sfx.init();
     document.getElementById('btnAudioToggle').textContent = sfx.cycle();
@@ -137,6 +135,7 @@ function wireUiButtons() {
 
   document.getElementById('btnModeRun').onclick = () => chooseMode('run');
   document.getElementById('btnModeTrain').onclick = () => chooseMode('train');
+  document.getElementById('btnModeStory').onclick = () => chooseMode('story');
   const go = (id, screen) => { document.getElementById(id).onclick = () => { sfx.init(); sfx.ui(); showMenu(screen); }; };
   go('btnPlay', 'menuMode'); go('btnHowTo', 'menuHelp'); go('btnCloseHelp', 'menuTitle');
   go('btnBackTitle', 'menuTitle'); go('btnBackMode', 'menuMode');
@@ -220,9 +219,12 @@ function tick(now) {
   }
 
   const { player } = state;
-  const zoom = state.deviceMode === 'mobile' ? (window.innerHeight < window.innerWidth ? 0.72 : 0.86) : 1;
-  const targetDistY = (state.camPreset === 'brawl' ? 23 : 16.5) * zoom;
-  const targetDistZ = (state.camPreset === 'brawl' ? 14.5 : 17.5) * zoom;
+  // Feste Kamera schräg von oben; bei Boss oder großem Getümmel rückt sie etwas ab
+  const zoom = state.deviceMode === 'mobile' ? (window.innerHeight < window.innerWidth ? 0.74 : 0.95) : 1;
+  const busy = state.enemies.some(e => e.type === 'boss') || state.enemies.filter(e => Math.hypot(e.x - player.x, e.z - player.z) < 16).length >= 7;
+  state.camFar = (state.camFar || 1) + ((busy ? 1.22 : 1) - (state.camFar || 1)) * Math.min(1, rawDt * 1.5);
+  const targetDistY = 17 * zoom * state.camFar;
+  const targetDistZ = 11.5 * zoom * state.camFar;
   const leadX = state.deviceMode === 'desktop' ? (state.aimWorld.x - player.x) * 0.14 : 0;
   const leadZ = state.deviceMode === 'desktop' ? (state.aimWorld.z - player.z) * 0.14 : 0;
   let sx = 0, sy = 0;
