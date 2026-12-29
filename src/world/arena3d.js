@@ -3,6 +3,8 @@
 // =========================================================================
 import { ARENA_HALF, state } from '../state.js';
 import { DOCK } from './terrain.js';
+import { damageContainer, litter } from './scenery.js';
+import { buildHazards, HARBOR_HAZARDS } from './hazards.js';
 
 import { toon, flat, outline, canvasTexture, roundBox, lathe } from './comicStyle.js';
 
@@ -58,6 +60,7 @@ export function container(parent, w, h, d, color, x, y, z) {
       body.add(rib);
     });
   }
+  damageContainer(body, w, h, d);
   return body;
 }
 
@@ -203,15 +206,39 @@ function harborFloor(base = '#3a4352', line = 'rgba(170,160,130,0.28)') {
   return canvasTexture(1024, 1024, (x, w, h) => {
     x.fillStyle = base; x.fillRect(0, 0, w, h);
     for (let i = 0; i < 40; i++) {
-      x.fillStyle = i % 2 ? 'rgba(120,160,200,0.10)' : 'rgba(10,14,22,0.18)';
+      x.fillStyle = i % 2 ? 'rgba(165,150,130,0.09)' : 'rgba(14,11,9,0.2)';
       x.beginPath(); x.ellipse(Math.random() * w, Math.random() * h, 30 + Math.random() * 90, 10 + Math.random() * 40, Math.random() * 3, 0, 7); x.fill();
     }
-    x.strokeStyle = '#1c222d'; x.lineWidth = 4;
+    x.strokeStyle = 'rgba(18,16,15,0.65)'; x.lineWidth = 5;
     for (let i = 0; i <= w; i += 171) { x.beginPath(); x.moveTo(i, 0); x.lineTo(i, h); x.moveTo(0, i); x.lineTo(w, i); x.stroke(); }
-    x.strokeStyle = line; x.lineWidth = 8; x.setLineDash([46, 30]);
+    // Körnung, Brandflecken, Krater und Risse
+    for (let i = 0; i < 2600; i++) {
+      x.fillStyle = i % 2 ? 'rgba(0,0,0,0.22)' : 'rgba(215,210,200,0.10)';
+      x.fillRect(Math.random() * w, Math.random() * h, 2 + Math.random() * 4, 2 + Math.random() * 3);
+    }
+    for (let i = 0; i < 9; i++) {
+      const cx = Math.random() * w, cy = Math.random() * h, r = 30 + Math.random() * 70;
+      const g = x.createRadialGradient(cx, cy, r * 0.1, cx, cy, r);
+      g.addColorStop(0, 'rgba(8,6,5,0.75)'); g.addColorStop(1, 'rgba(8,6,5,0)');
+      x.fillStyle = g; x.beginPath(); x.arc(cx, cy, r, 0, 7); x.fill();
+    }
+    const crack = (px, py, dir, n, width) => {
+      for (let i = 0; i < n; i++) {
+        const nx = px + Math.cos(dir) * (14 + Math.random() * 26), ny = py + Math.sin(dir) * (14 + Math.random() * 26);
+        x.lineWidth = Math.max(1, width * (1 - i / n));
+        x.strokeStyle = 'rgba(12,10,10,0.85)'; x.beginPath(); x.moveTo(px, py); x.lineTo(nx, ny); x.stroke();
+        x.strokeStyle = 'rgba(230,225,215,0.12)'; x.beginPath(); x.moveTo(px + 3, py + 3); x.lineTo(nx + 3, ny + 3); x.stroke();
+        if (width > 3 && Math.random() < 0.22) crack(nx, ny, dir + (Math.random() < 0.5 ? 1.1 : -1.1), 4, width * 0.5);
+        px = nx; py = ny; dir += (Math.random() - 0.5) * 1.1;
+      }
+    };
+    for (let i = 0; i < 20; i++) crack(Math.random() * w, Math.random() * h, Math.random() * 7, 8 + Math.floor(Math.random() * 8), 8);
+    x.globalAlpha = 0.45; // abgeriebene Markierungen
+    x.strokeStyle = line; x.lineWidth = 8; x.setLineDash([46, 30, 12, 90]);
     x.strokeRect(150, 150, w - 300, h - 300);
     x.setLineDash([]); x.strokeStyle = 'rgba(210,220,235,0.25)'; x.lineWidth = 6;
     x.beginPath(); x.moveTo(w / 2, 0); x.lineTo(w / 2, 150); x.moveTo(w / 2, h - 150); x.lineTo(w / 2, h); x.stroke();
+    x.globalAlpha = 1;
   });
 }
 
@@ -359,7 +386,11 @@ export function buildArenaProps(layout = null, ox = 0, oz = 0, append = false) {
     state.covers = [];
     state.puddles = [];
     state.transformers = [];
+    state.hazards = [];
   }
+  buildHazards(worldGroup, layout ? layout.hazards || [] : HARBOR_HAZARDS, ox, oz);
+  if (!layout || !layout.inside) litter(worldGroup, ox, oz, () => true);
+  else litter(worldGroup, ox, oz, layout.inside);
 
   (layout ? layout.covers : [
     { x: -7.5, z: -5.5, w: 3.4, d: 1.8, h: 2.2, hp: 160, color: 0x334155 },
