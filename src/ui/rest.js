@@ -1,0 +1,81 @@
+// Ruheort: heilen, Level aufsteigen, Tätowierer, neues Mal
+import { state } from '../state.js';
+import { getCharById, MARK_NAMES, ZONES } from '../data/universeData.js';
+import {
+  save, levelUp, levelCost, MAX_LEVEL, slotsFor, nextSlotAt, markCount, storyChar,
+  openZones, addMark, NEW_MARKS, TATTOOS, saveRun, hpBonus
+} from '../progress.js';
+import { sfx, updateHud, showToast } from './hud.js';
+
+const el = id => document.getElementById(id);
+
+export function openRest() {
+  const p = state.player;
+  state.gameState = 'upgrade';
+  state.chargeStart = 0; state.aimHold = false; state.buffered = null;
+  p.hp = p.maxHp; p.pool = p.maxPool;
+  render();
+  el('restOverlay').classList.remove('hidden');
+  el('btnRestClose').onclick = closeRest;
+}
+
+export function closeRest() {
+  state.story.res = save().res;
+  saveRun();
+  el('restOverlay').classList.add('hidden');
+  state.gameState = 'playing';
+  updateHud();
+}
+
+const card = (id, title, desc) => `
+  <button data-pick="${id}" class="text-left rounded-xl p-2.5 bg-slate-900/90 border border-amber-500/40 hover:border-amber-300 transition">
+    <div class="text-xs font-black text-white">${title}</div>
+    <div class="text-[10.5px] text-slate-300 mt-0.5">${desc}</div>
+  </button>`;
+
+function render() {
+  const s = save(), st = state.story, p = state.player, ch = getCharById(state.selectedCharId);
+  state.story.res = s.res;
+  const cost = levelCost(s.level), slots = slotsFor(s.level), used = markCount(storyChar(ch).zones);
+  el('restStats').textContent = `Charakter-Level ${s.level} · ✦ ${s.res} Resonanz · Male ${used}/${slots}`;
+
+  const up = el('btnLevelUp');
+  up.textContent = s.level >= MAX_LEVEL ? 'Höchstes Level' : `Level ${s.level + 1} für ✦ ${cost}`;
+  up.disabled = s.level >= MAX_LEVEL || s.res < cost;
+  up.style.opacity = up.disabled ? '0.45' : '1';
+  up.onclick = () => {
+    if (!levelUp()) return;
+    p.maxHp += 5; p.hp = p.maxHp;
+    sfx.levelUp(); render();
+  };
+  const next = nextSlotAt(s.level), unlock = TATTOOS.filter(t => t.level > s.level).sort((a, b) => a.level - b.level)[0];
+  el('restNext').textContent = [`Jedes Level: +5 Leben (jetzt +${hpBonus(s.level)})`,
+    next ? `neues Mal ab Level ${next}` : '', unlock ? `${unlock.title.split(' ')[0]} ab Level ${unlock.level}` : ''].filter(Boolean).join(' · ');
+
+  // Tätowierer: eine Tätowierung je Ruheort
+  const free = TATTOOS.filter(t => t.level <= s.level && !st.tattoos.includes(t.id));
+  const used2 = st.tattooedAt === s.point;
+  el('restTattoos').innerHTML = used2 ? '<div class="text-[11px] text-slate-400">Für diesen Ruheort bist du fertig.</div>'
+    : free.length ? free.map(t => card(t.id, t.title, t.desc)).join('')
+      : `<div class="text-[11px] text-slate-400">${s.level < 2 ? 'Die erste Tätowierung gibt es ab Charakter-Level 2.' : 'Keine neue Tätowierung verfügbar.'}</div>`;
+  el('restTattoos').querySelectorAll('[data-pick]').forEach(b => {
+    b.onclick = () => {
+      const t = TATTOOS.find(x => x.id === b.dataset.pick);
+      t.apply(p); st.tattoos.push(t.id); st.tattooedAt = s.point;
+      if (p.model) p.model.applyMarkVisuals(p.runMarks);
+      sfx.parry(); showToast(`Gestochen: ${t.title}`); render();
+    };
+  });
+
+  const zones = openZones(ch);
+  el('restMarkBox').classList.toggle('hidden', !zones.length);
+  el('restMarks').innerHTML = zones.flatMap(z => NEW_MARKS[z].map(([m, label]) => card(`${z}:${m}`, `${ZONES[z]}: ${MARK_NAMES[m]}`, label))).join('');
+  el('restMarks').querySelectorAll('[data-pick]').forEach(b => {
+    b.onclick = () => {
+      const [z, m] = b.dataset.pick.split(':');
+      addMark(z, m);
+      if (p.model) p.model.applyMarkVisuals(p.runMarks);
+      sfx.levelUp(); showToast(`${MARK_NAMES[m]} bleibt für immer`); render();
+    };
+  });
+}
