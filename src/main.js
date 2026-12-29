@@ -1,4 +1,4 @@
-import { STAGE_NAMES } from './data/universeData.js';
+import { STAGE_NAMES , getAllChars } from './data/universeData.js';
 import { buildStory, areaAt } from './world/story.js';
 import { buildCamp } from './world/camp.js';
 import { closeRest } from './ui/rest.js';
@@ -35,9 +35,21 @@ function chooseMode(mode) {
   state.gameMode = mode;
   document.getElementById('menuModeLabel').textContent = mode === 'run' ? 'Mini-Run · 4 Wellen' : mode === 'story' ? 'Story · Endlos' : 'Freies Training';
   sfx.init(); sfx.ui();
+  const own = getAllChars().filter(c => c.custom);
+  if (mode === 'story' && own.length && !getCharById(state.selectedCharId).custom) selectChar(own[own.length - 1].id);
+  renderCharCards(ch => openEditor(ch), syncStageVisuals);
   showMenu('menuChar');
   refreshStoryInfo();
 }
+
+function selectChar(id) {
+  state.selectedCharId = id;
+  state.currentEval = evaluateChar(getCharById(id));
+  loadPlayerModel(state.currentEval);
+  syncStageVisuals();
+}
+
+const ownChar = () => !!getCharById(state.selectedCharId).custom;
 
 function returnToMenu(screen = 'menuChar') {
   showMenu(screen);
@@ -61,6 +73,7 @@ function returnToMenu(screen = 'menuChar') {
 }
 
 function startGame() {
+  if (state.gameMode === 'story' && !ownChar()) { openEditor(null); return; }
   sfx.init(); sfx.ui();
   resetDynamicEntities();
   loadArena();
@@ -157,7 +170,7 @@ function enterStory(saved) {
 }
 
 // ---------- Fortsetzen & Laden ----------
-const saves = () => listSaves().filter(s => getCharById(s.id) && getCharById(s.id).id === s.id);
+const saves = () => listSaves().filter(s => getCharById(s.id).id === s.id && getCharById(s.id).custom);
 
 function describe(s) {
   const when = s.at ? new Date(s.at).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' }) : '';
@@ -195,8 +208,10 @@ function refreshStoryInfo() {
   const box = document.getElementById('storyInfo'), story = state.gameMode === 'story';
   box.classList.toggle('hidden', !story);
   const s = story ? loadSave(state.selectedCharId) : null;
-  document.getElementById('btnStart').textContent = !story ? 'Arena starten' : s.seed === null ? 'Welt betreten' : 'Weiterspielen';
+  const own = ownChar();
+  document.getElementById('btnStart').textContent = !story ? 'Arena starten' : !own ? 'Charakter erstellen' : s.seed === null ? 'Welt betreten' : 'Weiterspielen';
   if (!story) return;
+  box.classList.toggle('hidden', !own);
   document.getElementById('storyInfoText').textContent = `Level ${s.level} · ✦ ${s.res} · ${s.point ? `Ruheort bei Gebiet ${s.point}` : 'noch kein Ruheort'}`;
   const btn = document.getElementById('btnNewWorld');
   btn.textContent = 'Neue Welt'; btn.dataset.sure = '';
