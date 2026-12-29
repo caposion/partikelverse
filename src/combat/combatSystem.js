@@ -2,6 +2,7 @@ import { clampInside, outside } from '../world/bounds.js';
 import { updateStory, spawnSpots, stageFor, areaAt, nextDirName, isBossArea, record } from '../world/story.js';
 import { save, change, die, killValue, saveRun } from '../progress.js';
 import { buildCamp, updateCamp } from '../world/camp.js';
+import { updateHazards, touchHazard } from '../world/hazards.js';
 import { openRest } from '../ui/rest.js';
 import { weaknessOf, weakMult, isWeakTarget, addBadge, updateBadge, STANCE_NAMES, STANCE_CSS } from './weakness.js';
 import { updateFormations, FORM_TIME } from '../world/swarm.js';
@@ -108,6 +109,11 @@ export function resetDynamicEntities() {
 
 export function resolveEntityCollisions(ent) {
   clampInside(ent, ent.r);
+  for (const h of state.hazards) {
+    if (h.kind !== 'barrel' || h.dead) continue;
+    const dx = ent.x - h.x, dz = ent.z - h.z, d = Math.hypot(dx, dz), min = ent.r + h.r;
+    if (d < min) { const k = (min - d) / (d || 0.001); ent.x += dx * k; ent.z += dz * k; }
+  }
   for (const c of state.covers) {
     if (!c.alive || c === ent.perch) continue;
     const cx = Math.max(c.x - c.w / 2, Math.min(ent.x, c.x + c.w / 2));
@@ -183,6 +189,7 @@ export function triggerTransformer(tf, isMind = false) {
       triggerPuddleInteraction(p, 'electric');
     }
   });
+  state.hazards.forEach(h => { if (h.kind !== 'fire' && Math.hypot(h.x - tf.x, h.z - tf.z) < 8) touchHazard(h, 'electric', 40, hazardApi()); });
   if (bestTarget) {
     spawnArcLine(tf.x, 2.1, tf.z, bestTarget.x, 1.2, bestTarget.z, 0xfbbf24, 0.32);
     damageEnemy(bestTarget, isMind ? 46 : 28, 'electric', 0, 0, true, 'ÜBERLADUNG!');
@@ -324,6 +331,8 @@ export function spawnWave(w) {
   }
 }
 
+// Umwelt trifft jeden Gegner voll
+const ENVIRONMENT = ['LEITFÄHIG!', 'ÜBERLADUNG!', 'BRAND!', 'EXPLOSION!', 'FUNKEN!'];
 let ignoreWeak = false; // Symbiose wirkt gegen alles
 
 export function damageEnemy(en, dmg, kind = 'normal', kbX = 0, kbZ = 0, isBonus = false, bonusLabel = '') {
@@ -345,7 +354,7 @@ export function damageEnemy(en, dmg, kind = 'normal', kbX = 0, kbZ = 0, isBonus 
     else { finalDmg *= 0.12; bonus = false; label = 'SCHILD!'; }
   }
 
-  if (isWeakTarget(en) && !ignoreWeak && bonusLabel !== 'LEITFÄHIG!' && bonusLabel !== 'ÜBERLADUNG!') {
+  if (isWeakTarget(en) && !ignoreWeak && !ENVIRONMENT.includes(bonusLabel)) {
     const m = weakMult(en, player.stance);
     finalDmg *= m;
     if (m < 1) {
@@ -514,6 +523,37 @@ function procSecond(en, dmg, dirX, dirZ) {
 // Ab Welle 3 etwas milder, Hologramm-Echos treffen nur schwach
 function enemyPower(en) {
   return (en.isEcho ? 0.35 : 1) * (state.wave >= 3 && state.gameMode !== 'train' ? 0.75 : 1);
+}
+
+// Feuer-Talent (erstes oder zweites) entfacht Brände und ist dagegen unempfindlich
+const fireTalent = () => !!state.currentEval && (state.currentEval.t1.elem === 'fire' || state.currentEval.t2.elem === 'fire');
+const attackElem = () => (fireTalent() ? 'fire' : state.currentEval.t1.elem);
+
+function hazardApi() {
+  return {
+    enemies: () => state.enemies, player: () => state.player, fireTalent, sfx,
+    say: (text, x, y, z, color) => spawnFct(text, x, y, z, color, 16),
+    burst: (...args) => spawnBurst(...args),
+    used: () => { state.player.stats.env++; },
+    steam: (x, z) => spawnSteamCloud(x, z, 2.2),
+    smoke: (x, z) => smokeWall(x, z, 2.8, 3),
+    hurtEnemy: (en, dmg, label) => { if (state.enemies.includes(en)) damageEnemy(en, dmg, 'fire', 0, 0, true, label); },
+    hurtPlayer: dmg => { if (state.gameState === 'playing') damagePlayer(dmg, true); },
+    cover: (x, z, r, dmg) => state.covers.forEach(c => { if (c.alive && Math.hypot(c.x - x, c.z - z) < r + 1) damageCover(c, dmg); }),
+    boom: (x, z) => {
+      sfx.crack(); state.shakeIntensity = Math.max(state.shakeIntensity, 0.9);
+      spawnBurst(x, 1, z, 0xff7a1f, 26, 9, 0.6, 3.5); spawnBurst(x, 0.8, z, 0x3a3532, 14, 6, 0.7, 2);
+      spawnDecal(x, z, 2.6, 0x140f0c, 8);
+    }
+  };
+}
+
+// Angriff trifft alles Reaktive in Reichweite der Prüfpunkte
+function strikeHazards(points, power) {
+  const api = hazardApi(), elem = attackElem();
+  state.hazards.forEach(h => {
+    if (points.some(([x, z]) => Math.hypot(h.x - x, h.z - z) < h.r + 0.7)) touchHazard(h, elem, power, api);
+  });
 }
 
 const stageCost = () => state.player.stage === 1 ? 1.35 : (state.player.stage === 4 ? 0.75 : 1.0);
@@ -740,6 +780,8 @@ export function doLmbAttack(heavy = false) {
       if (elem === 'electric' || currentEval.raw.archetype === 'mind') triggerPuddleInteraction(p, 'mind');
     }
   });
+  const tips = [1.2, 2.4, ...(beam ? [beamLen * 0.6, beamLen] : [Math.min(baseRange, 3.4)])];
+  strikeHazards(tips.map(l => [player.x + dirX * l, player.z + dirZ * l]), baseDmg);
   state.transformers.forEach(tf => {
     if (probes.some(l => Math.hypot(tf.x - (player.x + dirX * l), tf.z - (player.z + dirZ * l)) < 2.3)) {
       triggerTransformer(tf, currentEval.raw.archetype === 'mind');
@@ -1157,6 +1199,10 @@ export function updateCombatStep(dt) {
           damageEnemy(foe, c.outDmg, currentEval.t1.elem, c.vx / 22, c.vz / 22);
         }
         if (wall) damageCover(wall, c.outDmg, currentEval.t1.elem === 'frost');
+        c.touched = c.touched || new Set();
+        state.hazards.forEach(h => {
+          if (!c.touched.has(h) && Math.hypot(h.x - c.x, h.z - c.z) < h.r + 0.4) { c.touched.add(h); touchHazard(h, attackElem(), c.outDmg, hazardApi()); }
+        });
         if (foe || wall || c.life <= 0) { c.outDmg = 0; c.stuck = true; c.vx = 0; c.vz = 0; }
       }
       if (pointInCover(c.x, c.z, 0.25, c.mesh.position.y) || outside(c.x, c.z, 0.8)) { c.stuck = true; c.vx = 0; c.vz = 0; }
@@ -1195,6 +1241,7 @@ export function updateCombatStep(dt) {
     });
   });
 
+  updateHazards(dt, hazardApi());
   updateFormations(dt, currentEval);
   updateSymbiose(dt, symApi());
   if (state.gameMode === 'story') {
