@@ -11,7 +11,8 @@ const THREE = window.THREE;
 function freeSpot(area) {
   const spots = [[0, 0], [0, 3], [0, -3], [3, 0], [-3, 0], [0, 6], [6, 0], [-6, 0]];
   const [x, z] = spots.find(([x, z]) => !state.covers.some(c => c.alive
-    && Math.abs(area.cx + x - c.x) < c.w / 2 + 1.2 && Math.abs(area.cz + z - c.z) < c.d / 2 + 1.2)) || spots[0];
+    && Math.abs(area.cx + x - c.x) < c.w / 2 + 1.2 && Math.abs(area.cz + z - c.z) < c.d / 2 + 1.2)
+    && !state.hazards.some(h => Math.hypot(area.cx + x - h.x, area.cz + z - h.z) < 3)) || spots[0];
   return [area.cx + x, area.cz + z];
 }
 
