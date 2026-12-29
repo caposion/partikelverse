@@ -1,7 +1,8 @@
 import { STAGE_NAMES } from './data/universeData.js';
 import { buildStory, areaAt } from './world/story.js';
 import { buildCamp } from './world/camp.js';
-import { loadSave, change, storyChar, hpBonus, newWorld } from './progress.js';
+import { closeRest } from './ui/rest.js';
+import { loadSave, change, storyChar, hpBonus, newWorld, listSaves } from './progress.js';
 import { state } from './state.js';
 import { loadCustomChars, getCharById } from './data/universeData.js';
 import { evaluateChar } from './data/dnaEngine.js';
@@ -27,7 +28,7 @@ if (typeof window.THREE === 'undefined') {
 }
 
 function showMenu(screen) {
-  ['menuTitle', 'menuMode', 'menuChar', 'menuHelp'].forEach(id => document.getElementById(id).classList.toggle('hidden', id !== screen));
+  ['menuTitle', 'menuMode', 'menuChar', 'menuHelp', 'menuLoad'].forEach(id => document.getElementById(id).classList.toggle('hidden', id !== screen));
 }
 
 function chooseMode(mode) {
@@ -56,6 +57,7 @@ function returnToMenu(screen = 'menuChar') {
   renderCharCards(ch => openEditor(ch), syncStageVisuals);
   document.getElementById('restOverlay').classList.add('hidden');
   refreshStoryInfo();
+  refreshTitle();
 }
 
 function startGame() {
@@ -154,6 +156,40 @@ function enterStory(saved) {
   }
 }
 
+// ---------- Fortsetzen & Laden ----------
+const saves = () => listSaves().filter(s => getCharById(s.id) && getCharById(s.id).id === s.id);
+
+function describe(s) {
+  const when = s.at ? new Date(s.at).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' }) : '';
+  return [`Level ${s.level}`, `✦ ${s.res}`, s.point ? `Ruheort bei Gebiet ${s.point}` : 'vor dem ersten Ruheort', when].filter(Boolean).join(' · ');
+}
+
+function resume(id) {
+  state.selectedCharId = id;
+  state.gameMode = 'story';
+  startGame();
+}
+
+function refreshTitle() {
+  const list = saves(), last = list[0];
+  ['btnContinue', 'continueInfo', 'btnLoad'].forEach(id => document.getElementById(id).classList.toggle('hidden', !last));
+  if (!last) return;
+  document.getElementById('continueInfo').textContent = `${getCharById(last.id).name} · ${describe(last)}`;
+  document.getElementById('btnContinue').onclick = () => resume(last.id);
+}
+
+function showSaves() {
+  const list = document.getElementById('loadList');
+  list.innerHTML = saves().map(s => `
+    <button data-load="${s.id}" class="glass rounded-xl p-3 text-left">
+      <div class="text-sm font-black text-white">${getCharById(s.id).name.replace(/</g, '&lt;')}</div>
+      <div class="text-[11px] text-slate-300">${describe(s)}</div>
+    </button>`).join('');
+  list.querySelectorAll('[data-load]').forEach(b => { b.onclick = () => resume(b.dataset.load); });
+  sfx.init(); sfx.ui();
+  showMenu('menuLoad');
+}
+
 // Spielstand-Zeile auf der Charakterauswahl
 function refreshStoryInfo() {
   const box = document.getElementById('storyInfo'), story = state.gameMode === 'story';
@@ -174,6 +210,9 @@ function refreshStoryInfo() {
 
 function wireUiButtons() {
   document.getElementById('charGrid').addEventListener('click', refreshStoryInfo);
+  document.getElementById('btnLoad').onclick = showSaves;
+  document.getElementById('btnLoadBack').onclick = () => { sfx.ui(); showMenu('menuTitle'); };
+  document.getElementById('btnSaveQuit').onclick = () => { closeRest(); returnToMenu('menuTitle'); };
   document.getElementById('btnStart').onclick = startGame;
   document.getElementById('btnRetry').onclick = startGame;
   document.getElementById('btnMenuToggle').onclick = () => returnToMenu('menuTitle');
@@ -314,3 +353,4 @@ renderCharCards(ch => openEditor(ch), syncStageVisuals);
 
 lastTime = performance.now();
 requestAnimationFrame(tick);
+refreshTitle();

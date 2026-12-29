@@ -12,9 +12,13 @@ function readAll() {
 const fresh = () => ({ level: 1, res: 0, orb: null, seed: null, point: 0, run: null, echo: 0, marks: {} });
 export const loadSave = id => ({ ...fresh(), ...readAll()[id] });
 export function writeSave(id, save) {
-  const all = readAll(); all[id] = save; memory = all;
+  const all = readAll(); all[id] = { ...save, at: Date.now() }; memory = all;
   try { localStorage.setItem(KEY, JSON.stringify(all)); } catch (e) { /* dann gilt es nur bis zum Schließen */ }
 }
+
+// Alle begonnenen Spielstände, zuletzt gespielte zuerst
+export const listSaves = () => Object.entries(readAll()).filter(([, s]) => s && s.seed != null)
+  .map(([id, s]) => ({ ...fresh(), ...s, id })).sort((a, b) => (b.at || 0) - (a.at || 0));
 
 // Der laufende Spielstand
 export const save = () => loadSave(state.selectedCharId);
