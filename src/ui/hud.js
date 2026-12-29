@@ -1,5 +1,6 @@
 import { state, MAX_WAVES, boundParticles } from '../state.js';
 import { stageProgress, nextDirName, record } from '../world/story.js';
+import { save } from '../progress.js';
 import { STANCE_CSS } from '../combat/weakness.js';
 import { sfx } from './audio.js';
 import { STAGE_NAMES, ARCHETYPES, PATHS, getAllChars, getCharById, deleteCustomChar } from '../data/universeData.js';
@@ -68,7 +69,7 @@ export function updateFcts(dt) {
 export function updateHud() {
   const { player } = state;
   // Fortschritt bis zur nächsten Stufe: in der Story zählen Gebiete statt Treffer
-  if (state.story) player.resXp = stageProgress(state.story.cleared, player.stage);
+  if (state.story) player.resXp = stageProgress(state.story.streak, player.stage, save().echo);
   // Die Haltungs-Taste trägt die Farbe der Gegner-Zeichen
   const stanceBtn = document.getElementById('mobStanceBtn'), tint = state.story ? STANCE_CSS[player.stance] : '';
   stanceBtn.style.color = tint; stanceBtn.style.borderColor = tint;
@@ -85,7 +86,7 @@ export function updateHud() {
   document.getElementById('hudPoolText').textContent = bPct ? `${pPct}% · ${bPct}% gebunden` : `${pPct}%`;
   document.getElementById('hudBoundFill').style.width = `${Math.min(100, bPct)}%`;
   document.getElementById('hudPoolFill').style.width = `${Math.max(0, pPct)}%`;
-  document.getElementById('hudWaveBadge').textContent = state.story ? `Gebiet ${state.story.area + 1}` : state.gameMode === 'run' ? `Welle ${state.wave}/${MAX_WAVES}` : 'Training';
+  document.getElementById('hudWaveBadge').textContent = state.story ? `Gebiet ${state.story.area + 1} · ✦ ${state.story.res}` : state.gameMode === 'run' ? `Welle ${state.wave}/${MAX_WAVES}` : 'Training';
   document.getElementById('hudEnemyText').textContent = state.story && !state.story.active && state.story.area > 0 ? `➤ ${nextDirName(state.story)}` : state.gateOpen ? '↑ Zum Tor' : `Gegner: ${state.enemies.length}`;
   document.getElementById('mobRecCount').textContent = String(state.constructs.length + state.motes.length);
 
@@ -153,10 +154,11 @@ export function showEndScreen(victory) {
   document.getElementById('endTitle').textContent = victory ? 'Arena gemeistert!' : 'Niederlage';
   document.getElementById('endTitle').className = `text-3xl font-black mb-2 ${victory ? 'text-emerald-400' : 'text-rose-400'}`;
   document.getElementById('endDesc').textContent = state.story
-    ? `Gefallen in Gebiet ${state.story.area + 1} auf Stufe ${player.stage}. Dein Rekord: Gebiet ${record(state.story.area + 1)}.`
+    ? `Gefallen in Gebiet ${state.story.area + 1} auf Stufe ${player.stage}. Dein Rekord: Gebiet ${record(state.story.area + 1)}.${save().orb ? ` ✦ ${save().orb.amount} Resonanz liegt dort, wo du gefallen bist.` : ''}`
     : victory
       ? 'Du hast alle 4 Wellen bis Stufe 4 (Symbiose) bezwungen!'
       : `Ausgeschieden in Welle ${state.wave}/${MAX_WAVES} auf Stufe ${player.stage}.`;
+  document.getElementById('btnRetry').textContent = state.story ? (save().point ? 'Am Ruheort weiter' : 'Nochmal (gleiche Welt)') : 'Nochmal';
   document.getElementById('endStats').innerHTML = `
     <div class="rounded-lg bg-slate-900/90 p-2 border border-slate-700"><div class="text-slate-400">Paraden</div><div class="text-lg font-black text-sky-400">${player.stats.parries}</div></div>
     <div class="rounded-lg bg-slate-900/90 p-2 border border-slate-700"><div class="text-slate-400">Umwelt</div><div class="text-lg font-black text-emerald-400">${player.stats.env}</div></div>

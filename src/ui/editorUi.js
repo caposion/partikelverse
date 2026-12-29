@@ -1,3 +1,4 @@
+import { loadSave, slotsFor, markCount } from '../progress.js';
 import { state } from '../state.js';
 import {
   ARCHETYPES, PATHS, TALENTS, MASTERIES, ZONES, MARK_NAMES,
@@ -425,6 +426,11 @@ export function initEditorUi(cbs) {
     el.onclick = () => { focusedZone = el.dataset.zone; sfx.ui(); renderStep3(); };
   });
   document.getElementById('edZoneMarkSel').onchange = e => {
+    const level = draft.id ? loadSave(draft.id).level : 1, max = slotsFor(level);
+    if (e.target.value !== 'none' && draft.zones[focusedZone].m === 'none' && markCount(draft.zones) >= max) {
+      showToast(`Höchstens ${max} Male oder Narben. Mehr gibt es durch Charakter-Level in der Story.`);
+      renderStep3(); return;
+    }
     draft.zones[focusedZone].m = e.target.value;
     renderStep3();
   };
