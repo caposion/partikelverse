@@ -7,6 +7,7 @@ import { world, outside } from './bounds.js';
 import { DOCK } from './terrain.js';
 import { flat } from './comicStyle.js';
 import { jerseyBarrier, sandbags } from './scenery.js';
+import { setBiomeSource, BIOMES, GROUND } from './outskirts.js';
 
 const THREE = window.THREE;
 const SPACING = 40, GATE = 7, H = ARENA_HALF;
@@ -77,6 +78,8 @@ function pickShape(s, i, entry, exit) {
 }
 
 const inside = (rects, x, z, m = 0) => rects.some(([x0, x1, z0, z1]) => x >= x0 + m && x <= x1 - m && z >= z0 + m && z <= z1 - m);
+// Sockelwände reichen bis in die Landschaft darunter
+const DEPTH = -Math.min(...Object.values(GROUND)) + 0.3;
 const rectAt = (cx, cz, [x0, x1, z0, z1]) => ({ x0: cx + x0, x1: cx + x1, z0: cz + z0, z1: cz + z1 });
 
 // Raster aus allen Kanten: ergibt Bodenfelder ohne Überlappung und die Außenkanten für Mauern
@@ -96,6 +99,12 @@ function buildShell(area, open) {
     pieces.forEach(([a, b]) => {
       if (b - a < 0.4) return;
       const n = Math.ceil((b - a) / 4.5), len = (b - a) / n;
+      const edge = at + out, mid0 = (a + b) / 2;
+      box(group, alongX ? b - a : 1.2, DEPTH, alongX ? 1.2 : b - a, 0x55565a, cx + (alongX ? mid0 : edge), -DEPTH / 2 - 0.02, cz + (alongX ? edge : mid0), 0);
+      for (let q = a + 0.6; q < b; q += 3.6) {
+        const far = edge + out * 1.3;
+        box(group, alongX ? 0.7 : 0.6, DEPTH - 0.5, alongX ? 0.6 : 0.7, 0x45464b, cx + (alongX ? q : far), -DEPTH / 2 - 0.4, cz + (alongX ? far : q), 0.05);
+      }
       for (let k = 0; k < n; k++, count++) {
         const mid = a + len * (k + 0.5), px = cx + (alongX ? mid : at + out), pz = cz + (alongX ? at + out : mid);
         const tall = outer && len > 2.5 && (side === 'n' ? count % 4 !== 3 : side !== 's' && count % 3 === 0);
@@ -148,6 +157,7 @@ function buildPassage(area, dir) {
   addFloor(layout.theme, mx, mz, alongX ? GATE : len, alongX ? len : GATE, group, cx, cz);
   [-1, 1].forEach(s => box(group, alongX ? 0.6 : len - 1.2, 0.9, alongX ? len - 1.2 : 0.6, 0x3b414c,
     mx + (alongX ? s * (GATE / 2 + 0.3) : 0), 0.45, mz + (alongX ? 0 : s * (GATE / 2 + 0.3)), 0.05));
+  box(group, alongX ? GATE + 1.2 : len, DEPTH, alongX ? len : GATE + 1.2, 0x4b4c52, mx, -DEPTH / 2 - 0.05, mz, 0);
   const barrier = buildBarrier(group, cx + dx * (H + 0.6), cz + dz * (H + 0.6), alongX);
   // Der Durchgang ragt in beide Gebiete hinein, damit man ohne Kante hindurchläuft
   const reach = len / 2 + 2.5, hx = alongX ? GATE / 2 : reach, hz = alongX ? reach : GATE / 2;
@@ -250,6 +260,14 @@ export function buildStory(seed, from = 0) {
   } else buildArea(s, 0);
   buildArea(s, from > 0 ? from : 1);
   refreshBounds(s);
+
+  // Jede Zone hat ihre eigene Landschaft: Hafenbecken, Ruinenstraße, Rohrschacht
+  setBiomeSource((x, z) => {
+    let best = s.areas[0], bd = Infinity;
+    s.areas.forEach(a => { const d = (a.cx - x) ** 2 + (a.cz - z) ** 2; if (d < bd) { bd = d; best = a; } });
+    return BIOMES[Math.floor(best.i / ZONE) % BIOMES.length];
+  });
+  followFocus(state.player.x, state.player.z);
 
   const arrow = new THREE.Mesh(new THREE.ConeGeometry(0.45, 1.3, 4), flat(0x6ee7b7, 0.9));
   arrow.visible = false; themeGroup.add(arrow);

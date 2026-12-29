@@ -11,9 +11,13 @@
   <link href="https://fonts.googleapis.com/css2?family=Bangers&family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="./style.css" />
   <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png" />
+  <link rel="apple-touch-icon" sizes="192x192" href="./icon-192.png" />
   <meta name="theme-color" content="#070b12" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Partikelverse" />
 </head>
 <body oncontextmenu="return false;">
 
@@ -133,7 +137,7 @@
           <span class="keycap">RMB/E</span><span id="lblRmb">Konstrukt</span><span id="lockRmb" class="text-[8px] px-1 rounded bg-slate-800 text-amber-300">St.3</span>
         </div>
         <div id="actDash" class="action-btn flex items-center gap-1.5 px-2 py-1 rounded-lg border border-slate-700/70 bg-slate-900/60">
-          <span class="keycap">SPACE</span><span id="lblDash">Routing</span> <span class="keycap">C</span><span id="lblArm">Arm</span>
+          <span class="keycap">SPACE</span><span id="lblDash">Routing</span> <span id="armHint"><span class="keycap">C</span><span id="lblArm">Arm</span></span>
         </div>
         <div id="actSym" style="display:none" class="action-btn flex items-center gap-1.5 px-2 py-1 rounded-lg border border-emerald-400/70 bg-slate-900/60">
           <span class="keycap">V</span><span>Symbiose</span>
@@ -157,10 +161,12 @@
       </div>
 
       <div class="absolute bottom-4 right-4 flex flex-col items-end gap-2">
+        <div id="mobStanceBtn" class="stance-row">
+          <button id="mobStance0" class="stance-btn touch-area"><b>KERN</b><small>Waffe</small></button>
+          <button id="mobStance1" class="stance-btn active touch-area"><b>BAL</b><small>+ Element</small></button>
+          <button id="mobStance2" class="stance-btn touch-area"><b>ÜBZ</b><small>Mantel</small></button>
+        </div>
         <div class="flex items-center gap-2">
-        <button id="mobStanceBtn" class="px-3.5 py-1.5 rounded-full text-xs font-black bg-amber-500/30 border-2 border-amber-400 text-white shadow-lg touch-area">
-          BAL
-        </button>
           <button id="mobSymBtn" style="display:none" class="mob-btn border-emerald-300"><span class="text-base leading-none">✦</span><span id="mobSymLbl">FUSION</span></button>
           <button id="mobArmBtn" class="mob-btn border-orange-400/75"><span class="text-base leading-none">✊</span><span id="mobArmLbl">ARM</span></button>
           <button id="mobBlockBtn" class="mob-btn border-lime-400/75"><span class="text-base leading-none">🛡</span><span>BLOCK</span></button>
@@ -209,9 +215,10 @@
         <div id="continueInfo" class="hidden text-[11px] font-bold text-violet-200 text-center"></div>
         <button id="btnPlay" class="menu-primary">Spielen</button>
         <button id="btnLoad" class="hidden menu-small">Spielstand laden</button>
-        <div class="flex gap-2">
+        <div class="flex flex-wrap justify-center gap-2">
           <button id="btnHowTo" class="menu-small">So wird gespielt</button>
           <button id="btnStartDevice" class="menu-small text-amber-300">🖥️ Desktop</button>
+          <button id="btnInstallApp" class="hidden menu-small text-emerald-300">📲 App installieren</button>
         </div>
       </div>
     </div>
@@ -624,9 +631,32 @@
 
   <script type="module" src="./src/main.js"></script>
   <script>
-  if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('./sw.js');
-  }
-</script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js').catch(() => {});
+      });
+    }
+
+    let deferredPrompt = null;
+    const btnInstall = document.getElementById('btnInstallApp');
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      deferredPrompt = e;
+      if (btnInstall) btnInstall.classList.remove('hidden');
+    });
+    if (btnInstall) {
+      btnInstall.addEventListener('click', async () => {
+        if (!deferredPrompt) return;
+        deferredPrompt.prompt();
+        await deferredPrompt.userChoice;
+        deferredPrompt = null;
+        btnInstall.classList.add('hidden');
+      });
+    }
+    window.addEventListener('appinstalled', () => {
+      deferredPrompt = null;
+      if (btnInstall) btnInstall.classList.add('hidden');
+    });
+  </script>
 </body>
 </html>

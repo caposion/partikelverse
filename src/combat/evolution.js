@@ -9,8 +9,8 @@ export function updateWeaponVisual() {
   if (!player.model || !currentEval) return;
   const wm = player.model.weaponMesh;
   if (player.stance === 0) {
-    wm.scale.set(1.22, 1.05, 1.15);
-    if (wm.material && wm.material.color) wm.material.color.setHex(currentEval.colorHex);
+    wm.scale.set(1.15, 1.05, 1.1);
+    if (wm.material && wm.material.color) wm.material.color.setHex(0xc3ccd8); // blanker Stahl
     player.model.shieldMesh.material.opacity = Math.max(0.08, 0.28 * player.mods.blockMult);
   } else if (player.stance === 1) {
     wm.scale.set(1.0, 1.0, 1.0);
@@ -21,6 +21,20 @@ export function updateWeaponVisual() {
     if (wm.material && wm.material.color) wm.material.color.setHex(currentEval.accentHex);
     player.model.shieldMesh.material.opacity = 0.0;
   }
+  coat(player.model, player.stance === 2 ? currentEval.accentHex : null);
+}
+
+// Überzug: leuchtender Elementmantel um die ganze Waffe
+function coat(model, color) {
+  if (!model.coat) {
+    const THREE = window.THREE;
+    model.coat = new THREE.Mesh(new THREE.SphereGeometry(0.42, 14, 10),
+      new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.4, depthWrite: false, blending: THREE.AdditiveBlending }));
+    model.coat.scale.set(0.9, 0.9, 2.6); model.coat.position.z = 0.55;
+    model.weaponGroup.add(model.coat);
+  }
+  model.coat.visible = color !== null;
+  if (color !== null) model.coat.material.color.setHex(color);
 }
 
 export function syncStageVisuals() {
@@ -31,16 +45,16 @@ export function syncStageVisuals() {
   player.model.weaponGroup.scale.setScalar(st === 4 ? 1.08 : st === 3 ? 1.0 : 0.92);
   player.model.symbioseAura.material.opacity = st === 4 ? 0.65 : 0.0;
 
-  const locked = st < 3; // Konstrukt ab Prägung, Arm-Fähigkeit ab Formung
-  const symBtn = document.getElementById('mobSymBtn'), symAct = document.getElementById('actSym');
-  symBtn.style.display = st >= 4 ? '' : 'none'; symAct.style.display = st >= 4 ? '' : 'none';
-  document.getElementById('actRmb').classList.toggle('locked', locked);
-  document.getElementById('actRec').classList.remove('locked');
-  document.getElementById('lockRmb').classList.toggle('hidden', !locked);
+  // Was noch nicht freigeschaltet ist, erscheint gar nicht erst
+  const show = (id, on) => { document.getElementById(id).style.display = on ? '' : 'none'; };
+  ['mobRmbBtn', 'actRmb'].forEach(id => show(id, st >= 3)); // Konstrukt ab Prägung
+  ['mobArmBtn', 'armHint'].forEach(id => show(id, st >= 2)); // Arm-Fähigkeit ab Formung
+  ['mobSymBtn', 'actSym'].forEach(id => show(id, st >= 4));
   document.getElementById('lockRec').classList.add('hidden'); // lose Partikel kann man immer rufen
-  document.getElementById('mobRmbBtn').classList.toggle('locked', locked);
+  document.getElementById('actRec').classList.remove('locked');
   document.getElementById('mobRecBtn').classList.remove('locked');
-  document.getElementById('mobArmBtn').classList.toggle('locked', st < 2);
+  document.getElementById('actRmb').classList.remove('locked');
+  document.getElementById('lockRmb').classList.add('hidden');
 
   const baseDelay = st === 1 ? 0.45 : st === 2 ? 0.20 : st === 3 ? 0.12 : 0.0;
   const totalDelay = Math.max(0, baseDelay + player.mods.stanceDelayAdd);

@@ -182,7 +182,7 @@ h1 { color: #ffb347 !important; -webkit-text-stroke: 5px #0f0b0e; paint-order: s
 .hud-bar-bg { border: 2px solid #0f0b0e; background: #221d20; }
 #hudHpFill { background: linear-gradient(90deg, #e8431f, #ffb02e); }
 #hudPoolFill { background: linear-gradient(90deg, #2fb8d6, #b8fbff); }
-.mob-btn, .joy-base, .aim-base, .joy-knob, .aim-knob, #mobStanceBtn, .action-btn, .char-card, #btnStart {
+.mob-btn, .joy-base, .aim-base, .joy-knob, .aim-knob, .action-btn, .char-card, #btnStart {
   border: 3px solid #0f0b0e !important;
 }
 .mob-btn, .joy-base, .aim-base { box-shadow: 0 0 0 2px rgba(255,160,70,0.6), 4px 4px 0 rgba(10,7,10,0.7); }
@@ -194,7 +194,7 @@ h1 { color: #ffb347 !important; -webkit-text-stroke: 5px #0f0b0e; paint-order: s
 #playerHp { position: absolute; width: 76px; transform: translate(-50%, -100%); text-align: center; pointer-events: none; }
 #hudHpText { font-size: 10px; font-weight: 700; color: #fff; text-shadow: 0 0 3px #000, 1px 1px 0 #000; }
 #poolBar { position: absolute; left: 50%; transform: translateX(-50%); width: min(320px, 72vw); bottom: calc(100px + env(safe-area-inset-bottom, 0px)); pointer-events: none; text-shadow: 1px 1px 0 #000, 0 0 4px #000; }
-#hud.touch #poolBar { bottom: calc(212px + env(safe-area-inset-bottom, 0px)); }
+#hud.touch #poolBar { bottom: calc(264px + env(safe-area-inset-bottom, 0px)); }
 
 @media (max-width: 640px), (max-height: 520px) {
   #hudLeft { width: 10.5rem; top: 8px; left: 8px; }
@@ -231,6 +231,21 @@ h1 { color: #ffb347 !important; -webkit-text-stroke: 5px #0f0b0e; paint-order: s
 #fade.on { opacity: 1; transition: none; }
 
 /* ===== Eigenes HUD ===== */
+/* Haltungen: alle drei einzeln */
+.stance-row { display: flex; gap: 6px; padding: 2px; }
+.stance-btn {
+  --tint: #94a3b8; min-width: 54px; min-height: 40px; padding: 3px 8px; border-radius: 12px; line-height: 1.1;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  background: rgba(30, 26, 28, 0.88); border: 3px solid var(--tint); color: var(--tint);
+  box-shadow: 0 0 0 2px #0f0b0e; touch-action: none; cursor: pointer;
+}
+/* Farben wie die Zeichen der Gegner */
+#mobStance0 { --tint: #38bdf8; }
+#mobStance1 { --tint: #34d399; }
+#mobStance2 { --tint: #fb923c; }
+.stance-btn b { font-size: 12px; font-weight: 900; }
+.stance-btn small { font-size: 8px; font-weight: 700; opacity: 0.85; }
+.stance-btn.active { background: var(--tint); color: #120d10; box-shadow: 0 0 0 2px #0f0b0e, 0 0 14px var(--tint); }
 #mobileControls button, #mobileControls .joy-base, #mobileControls .aim-base { pointer-events: auto; }
 .joy-zone { position: absolute; top: 0; bottom: 0; width: 50%; pointer-events: none; touch-action: none; }
 #mobileControls.float .joy-zone { pointer-events: auto; }

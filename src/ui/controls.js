@@ -170,13 +170,13 @@ export function initControls() {
   bindAimButton('mobRmbBtn', doRmbConstruct, false); // fliegt dorthin, wohin die Figur schaut
   bindAimButton('mobSymBtn', symbiose);
 
-  ['mobDashBtn', 'mobArmBtn', 'mobRecBtn', 'mobStanceBtn'].forEach(id => {
+  ['mobDashBtn', 'mobArmBtn', 'mobRecBtn', 'mobStance0', 'mobStance1', 'mobStance2'].forEach(id => {
     document.getElementById(id).addEventListener('pointerdown', e => {
       e.preventDefault(); e.stopPropagation();
       if (id === 'mobDashBtn') doDash();
       if (id === 'mobArmBtn') doArm();
       if (id === 'mobRecBtn') doRecycle();
-      if (id === 'mobStanceBtn') setStance((state.player.stance + 1) % 3);
+      if (id.startsWith('mobStance')) setStance(Number(id.slice(-1)));
     });
   });
 

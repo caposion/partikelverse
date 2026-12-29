@@ -5,6 +5,7 @@ import { ARENA_HALF, state } from '../state.js';
 import { DOCK } from './terrain.js';
 import { damageContainer, litter } from './scenery.js';
 import { buildHazards, HARBOR_HAZARDS } from './hazards.js';
+import { createOutskirts, updateOutskirts } from './outskirts.js';
 
 import { toon, flat, outline, canvasTexture, roundBox, lathe } from './comicStyle.js';
 
@@ -12,7 +13,7 @@ const THREE = window.THREE;
 
 export let renderer, scene, camera;
 export let worldGroup, dynamicGroup, playerGroup, aimGroup, themeGroup;
-let harborGroup, dockGroup, floorMat, harborMap, rainMesh, gate, seaMesh;
+let harborGroup, dockGroup, floorMat, harborMap, rainMesh, gate;
 const baseParts = []; // fester Boden der Einzel-Arena, in der offenen Welt ausgeblendet
 const floorCache = {};
 export let footRingMat, aimArrow, aimLine;
@@ -68,15 +69,6 @@ function buildHarbor() {
   const half = ARENA_HALF;
   const pedestal = new THREE.Group(); scene.add(pedestal); baseParts.push(pedestal);
   box(pedestal, half * 2 + 3, 5, half * 2 + 3, 0x2c3038, 0, -2.55, 0, 0);
-  const sea = new THREE.Mesh(new THREE.PlaneGeometry(220, 220), new THREE.MeshStandardMaterial({ color: 0x0a1a2c, roughness: 0.15, metalness: 0.6 }));
-  sea.rotation.x = -Math.PI / 2; sea.position.y = -3.2; scene.add(sea);
-  seaMesh = sea;
-  for (let i = 0; i < 90; i++) {
-    const glint = new THREE.Mesh(new THREE.PlaneGeometry(0.6 + Math.random() * 2.4, 0.08), flat(0x4d6a8a, 0.3));
-    const a = Math.random() * 6.28, r = 24 + Math.random() * 30;
-    glint.rotation.x = -Math.PI / 2; glint.position.set(Math.cos(a) * r, -3.15, Math.sin(a) * r); scene.add(glint);
-  }
-
   // Nordwand: gestapelte Container. Seiten niedriger, Süden nur Kaimauer (freie Sicht)
   for (let i = 0; i < 6; i++) {
     const x = -half + 2.9 + i * 5.7;
@@ -114,14 +106,14 @@ function buildHarbor() {
   // Kräne, Frachter und Hafenlichter
   [-12, 14].forEach((x, i) => {
     const steel = 0x625c50;
-    [-2, 2].forEach(dx => box(harborGroup, 0.6, 13, 0.6, steel, x + dx, 3.5, -29, 0.12));
+    [-2, 2].forEach(dx => box(harborGroup, 0.6, 15, 0.6, steel, x + dx, 2.5, -29, 0.12));
     box(harborGroup, 5.4, 0.8, 1.2, steel, x, 10, -29, 0.12);
     box(harborGroup, 0.6, 0.6, 12, steel, x, 10.6, -25 + i, 0.1);
     box(harborGroup, 0.06, 4, 0.06, 0x14161a, x, 8.4, -20 + i, 0);
     container(harborGroup, 3.6, 1.6, 1.8, CONTAINER_COLORS[i * 2 + 1], x, 5.6, -20 + i);
     const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.28, 12, 10), flat(0xb8473c)); beacon.position.set(x, 11.4, -29); harborGroup.add(beacon);
   });
-  box(harborGroup, 26, 4.5, 7, 0x2a2c32, 4, -1.5, -40, 0.18);
+  box(harborGroup, 26, 5.8, 7, 0x2a2c32, 4, -2.15, -40, 0.18);
   box(harborGroup, 24, 0.5, 6, 0x8b929c, 4, 1.0, -40, 0.1);
   box(harborGroup, 6, 4, 4.5, 0xc9ced6, 12, 3.2, -40, 0.14);
   for (let i = 0; i < 6; i++) { const w = new THREE.Mesh(new THREE.PlaneGeometry(0.55, 0.5), flat(0xc9b78f)); w.position.set(10 + i * 0.8, 4, -37.7); harborGroup.add(w); }
@@ -184,7 +176,7 @@ export function followFocus(x, z) {
   moonLight.position.set(x - 14, 28, z - 10); moonLight.target.position.set(x, 0, z);
   warmAccent.position.set(x + 13, 6.5, z + 11); coolAccent.position.set(x - 13, 6.5, z - 11);
   rainMesh.position.set(x, 0, z);
-  seaMesh.position.x = x; seaMesh.position.z = z;
+  updateOutskirts(x, z);
 }
 
 // Bodenfeld samt Sockel; die Textur läuft über das ganze Gebiet (ox/oz = Gebietsmitte) durch
@@ -303,6 +295,7 @@ export function initArena3D() {
   baseParts.push(centerRing);
 
   // Wände, Rampen und Kulisse
+  createOutskirts(scene);
   harborGroup = new THREE.Group(); dockGroup = new THREE.Group(); themeGroup = new THREE.Group();
   autoRelease(themeGroup);
   scene.add(harborGroup, dockGroup, themeGroup);

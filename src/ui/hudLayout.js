@@ -4,12 +4,14 @@ import { showToast } from './hud.js';
 
 const KEY = 'partikelverse_hud';
 const IDS = ['moveJoyBase', 'aimJoyBase', 'mobStanceBtn', 'mobSymBtn', 'mobArmBtn', 'mobBlockBtn', 'mobRecBtn', 'mobDashBtn', 'mobRmbBtn'];
+const LATER = ['mobSymBtn', 'mobArmBtn', 'mobRmbBtn'];
 const el = id => document.getElementById(id);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const orientation = () => (window.innerHeight >= window.innerWidth ? 'portrait' : 'landscape');
 
 export const hudPrefs = { float: true };
 let saved = {}, draft = null, drag = null, back = null;
+let moved = false; // ohne eigenes Verschieben bleibt die automatische Anordnung
 
 function load() {
   try {
@@ -49,11 +51,12 @@ function openEdit() {
   if (state.gameState !== 'playing') return;
   state.gameState = 'hudedit'; // Spiel pausiert
   state.chargeStart = 0; state.aimHold = false; state.joyMove.active = false; state.joyAim.active = false; state.player.blocking = false;
-  const sym = el('mobSymBtn');
-  back = { float: hudPrefs.float, sym: sym.style.display };
-  sym.style.display = ''; // auch schon vor Stufe 4 verschiebbar
+  // Auch noch gesperrte Knöpfe lassen sich schon verschieben
+  back = { float: hudPrefs.float, shown: LATER.map(id => el(id).style.display) };
+  LATER.forEach(id => { el(id).style.display = ''; });
   el('moveJoyBase').style.transform = ''; el('aimJoyBase').style.transform = '';
   applyHudLayout();
+  moved = !!saved[orientation()];
   draft = measure();
   applyHudLayout();
   el('hudFloat').checked = hudPrefs.float;
@@ -64,7 +67,7 @@ function openEdit() {
 
 function closeEdit() {
   draft = null; drag = null;
-  el('mobSymBtn').style.display = back.sym;
+  LATER.forEach((id, i) => { el(id).style.display = back.shown[i]; });
   el('mobileControls').classList.remove('editing');
   el('hudEditBar').classList.add('hidden');
   el('hudTop').classList.remove('hidden');
@@ -87,6 +90,7 @@ export function initHudLayout() {
   }, true);
   window.addEventListener('pointermove', e => {
     if (!draft || !drag || e.pointerId !== drag.pointer) return;
+    moved = true;
     draft[drag.id] = [
       clamp((e.clientX + drag.dx) / window.innerWidth, 0.06, 0.94),
       clamp((e.clientY + drag.dy) / window.innerHeight, 0.06, 0.95)
@@ -98,7 +102,8 @@ export function initHudLayout() {
   el('btnHudLayout').onclick = openEdit;
   el('hudFloat').onchange = () => { hudPrefs.float = el('hudFloat').checked; el('mobileControls').classList.toggle('float', hudPrefs.float); };
   el('btnHudSave').onclick = () => {
-    saved[orientation()] = draft; saved.float = hudPrefs.float;
+    if (moved) saved[orientation()] = draft; else delete saved[orientation()];
+    saved.float = hudPrefs.float;
     const ok = store();
     closeEdit();
     showToast(ok ? 'HUD gespeichert' : 'Speichern nicht möglich, gilt nur bis zum Neuladen');
@@ -106,6 +111,7 @@ export function initHudLayout() {
   el('btnHudCancel').onclick = () => { hudPrefs.float = back.float; closeEdit(); };
   el('btnHudReset').onclick = () => {
     delete saved[orientation()]; store();
+    moved = false;
     draft = null; applyHudLayout();
     draft = measure(); applyHudLayout();
   };

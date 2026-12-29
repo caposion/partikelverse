@@ -1,7 +1,6 @@
 import { state, MAX_WAVES, boundParticles } from '../state.js';
 import { stageProgress, nextDirName, record } from '../world/story.js';
 import { save } from '../progress.js';
-import { STANCE_CSS } from '../combat/weakness.js';
 import { sfx } from './audio.js';
 import { STAGE_NAMES, ARCHETYPES, PATHS, getAllChars, getCharById, deleteCustomChar } from '../data/universeData.js';
 import { evaluateChar } from '../data/dnaEngine.js';
@@ -70,9 +69,6 @@ export function updateHud() {
   const { player } = state;
   // Fortschritt bis zur nächsten Stufe: in der Story zählen Gebiete statt Treffer
   if (state.story) player.resXp = stageProgress(state.story.streak, player.stage, save().echo);
-  // Die Haltungs-Taste trägt die Farbe der Gegner-Zeichen
-  const stanceBtn = document.getElementById('mobStanceBtn'), tint = state.story ? STANCE_CSS[player.stance] : '';
-  stanceBtn.style.color = tint; stanceBtn.style.borderColor = tint;
   document.getElementById('hudStageBadge').textContent = `Stufe ${player.stage} · ${STAGE_NAMES[player.stage]}`;
   document.getElementById('hudResText').textContent = player.stage >= 4 ? 'MAX' : `${Math.round(player.resXp)}%`;
   document.getElementById('hudResFill').style.width = player.stage >= 4 ? '100%' : `${Math.min(100, player.resXp)}%`;
