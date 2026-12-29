@@ -14,11 +14,14 @@ const DIRS = { n: [0, -1, 'Norden'], e: [1, 0, 'Osten'], w: [-1, 0, 'Westen'] };
 const opposite = { n: 's', s: 'n', e: 'w', w: 'e' };
 
 // ---------- Fortschritt ----------
-const STAGE_AT = { 3: 2, 8: 3, 15: 4 };
-export const stageAfter = cleared => STAGE_AT[cleared] || 0;
-export function stageProgress(cleared, stage) {
-  const from = [0, 0, 3, 8][stage], to = [3, 3, 8, 15][stage];
-  return stage >= 4 ? 100 : Math.max(0, Math.min(99, (cleared - from) / (to - from) * 100));
+// Stufen nach Gebieten ohne Tod. Nach einem Tod erinnert sich der Körper und steigt bekannte Stufen schneller wieder auf.
+const NEED = { 2: 3, 3: 8, 4: 15 }, ECHO = { 2: 1, 3: 3, 4: 6 };
+const need = (stage, echo) => (stage <= echo ? ECHO : NEED)[stage];
+export const stageFor = (streak, echo = 0) => [4, 3, 2].find(st => streak >= need(st, echo)) || 1;
+export function stageProgress(streak, stage, echo = 0) {
+  if (stage >= 4) return 100;
+  const from = stage > 1 ? need(stage, echo) : 0, to = need(stage + 1, echo);
+  return Math.max(0, Math.min(99, (streak - from) / (to - from) * 100));
 }
 export const isBossArea = n => n % ZONE === 0;
 
@@ -170,11 +173,12 @@ function buildArea(s, i) {
   buildShell(area, sides);
 
   const marks = [worldGroup.children.length, state.covers.length, state.puddles.length, state.transformers.length];
-  buildArenaProps(layout, cx, cz, i > 0);
-  area.props = i > 0 ? worldGroup.children.slice(marks[0]) : worldGroup.children.slice();
-  area.covers = state.covers.slice(i > 0 ? marks[1] : 0);
-  area.puddles = state.puddles.slice(i > 0 ? marks[2] : 0);
-  area.transformers = state.transformers.slice(i > 0 ? marks[3] : 0);
+  const more = s.areas.length > 0;
+  buildArenaProps(layout, cx, cz, more);
+  area.props = more ? worldGroup.children.slice(marks[0]) : worldGroup.children.slice();
+  area.covers = state.covers.slice(more ? marks[1] : 0);
+  area.puddles = state.puddles.slice(more ? marks[2] : 0);
+  area.transformers = state.transformers.slice(more ? marks[3] : 0);
   area.passage = buildPassage(area, exit);
   s.areas.push(area);
   return area;
@@ -212,15 +216,27 @@ function dropArea(s, i) {
   });
 }
 
-export function buildStory(seed) {
+// from = Zahl der schon geräumten Gebiete (0 oder der letzte Ruheort)
+export function buildStory(seed, from = 0) {
   loadArena();
   DOCK.on = false;
-  const s = { ...newPath(seed), seed, areas: [], shapeOf: [], area: 0, active: false, cleared: 0, t: 0, zone: 0 };
+  const s = { ...newPath(seed), seed, areas: [], shapeOf: [], area: from, active: false, cleared: from, t: 0, zone: Math.floor(from / ZONE), streak: 0, tattoos: [], res: 0, orb: null };
   state.story = s;
-  setArenaLook({ theme: zoneTheme(s, 0), docks: false });
+  extendPath(s, from);
+  setArenaLook({ theme: zoneTheme(s, from), docks: false });
   setOpenWorld(true);
-  buildArea(s, 0);
-  buildArea(s, 1);
+  // Formen hängen vom Vorgänger ab: für dieselbe Welt von vorn bestimmen
+  for (let i = 0; i < from - 1; i++) s.shapeOf[i] = pickShape(s, i, i > 0 ? opposite[s.dirs[i - 1]] : null, s.dirs[i]);
+  if (from > 0) {
+    const camp = buildArea(s, from - 1);
+    camp.passage.open = true; camp.passage.barrier.bars.visible = false;
+    camp.passage.barrier.lamps.forEach(l => l.material.color.setHex(0x34d399));
+    if (from > 1) {
+      const [dx, dz] = DIRS[s.dirs[from - 2]];
+      buildBarrier(camp.group, camp.cx - dx * (H + 0.6), camp.cz - dz * (H + 0.6), dz !== 0);
+    }
+  } else buildArea(s, 0);
+  buildArea(s, from > 0 ? from : 1);
   refreshBounds(s);
 
   const arrow = new THREE.Mesh(new THREE.ConeGeometry(0.45, 1.3, 4), flat(0x6ee7b7, 0.9));
