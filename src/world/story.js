@@ -2,10 +2,11 @@
 import { ARENA_HALF, state, poolCap } from '../state.js';
 import { mulberry32 } from '../data/dnaEngine.js';
 import { makeLayout, loadArena } from './arenaGen.js';
-import { themeGroup, worldGroup, dynamicGroup, box, addFloor, setOpenWorld, followFocus, setArenaLook, buildArenaProps } from './arena3d.js';
+import { themeGroup, worldGroup, dynamicGroup, box, container, addFloor, setOpenWorld, followFocus, setArenaLook, buildArenaProps } from './arena3d.js';
 import { world, outside } from './bounds.js';
 import { DOCK } from './terrain.js';
 import { flat } from './comicStyle.js';
+import { jerseyBarrier, sandbags } from './scenery.js';
 
 const THREE = window.THREE;
 const SPACING = 40, GATE = 7, H = ARENA_HALF;
@@ -96,9 +97,16 @@ function buildShell(area, open) {
       if (b - a < 0.4) return;
       const n = Math.ceil((b - a) / 4.5), len = (b - a) / n;
       for (let k = 0; k < n; k++, count++) {
-        const mid = a + len * (k + 0.5), h = (outer ? height[side] : 1.1) * (count % 2 ? 1 : 0.85);
-        box(group, alongX ? len - 0.12 : 1.2, h, alongX ? 1.2 : len - 0.12, colors[count % colors.length],
-          cx + (alongX ? mid : at + out), h / 2, cz + (alongX ? at + out : mid), 0.07);
+        const mid = a + len * (k + 0.5), px = cx + (alongX ? mid : at + out), pz = cz + (alongX ? at + out : mid);
+        const tall = outer && len > 2.5 && (side === 'n' ? count % 4 !== 3 : side !== 's' && count % 3 === 0);
+        if (tall) {
+          // Zerschossene Container, im Norden hoch, an den Seiten niedriger
+          const h = height[side] * (count % 2 ? 1 : 0.8);
+          container(group, alongX ? len - 0.15 : 1.3, h, alongX ? 1.3 : len - 0.15, colors[count % colors.length], px, h / 2, pz);
+        } else {
+          jerseyBarrier(group, px, pz, len, alongX, side === 's' || !outer ? 0.8 : 1.15);
+          if (count % 5 === 2) sandbags(group, px + (alongX ? 0 : out * 1.7), pz + (alongX ? out * 1.7 : 0), alongX ? 0 : Math.PI / 2);
+        }
       }
     });
   };
@@ -165,20 +173,23 @@ function buildArea(s, i) {
     ...raw, theme: zoneTheme(s, i), docks: false,
     covers: raw.covers.filter(c => fits(c.x, c.z, c.w / 2 + 0.4, c.d / 2 + 0.4)),
     puddles: raw.puddles.filter(p => inside(rects, p.x, p.z, 1.5)),
-    transformers: raw.transformers.filter(t => fits(t.x, t.z, 1.2, 1))
+    transformers: raw.transformers.filter(t => fits(t.x, t.z, 1.2, 1)),
+    hazards: raw.hazards.filter(h => fits(h.x, h.z, h.kind === 'barrel' ? 0.8 : 1.6, h.kind === 'barrel' ? 0.8 : 1.6)),
+    inside: (x, z, m) => inside(rects, x, z, m)
   };
 
   const group = new THREE.Group(); themeGroup.add(group);
   const area = { i, cx, cz, shape, name: SHAPES[shape].name, rects, walk: rects.map(r => rectAt(cx, cz, r)), layout, group };
   buildShell(area, sides);
 
-  const marks = [worldGroup.children.length, state.covers.length, state.puddles.length, state.transformers.length];
+  const marks = [worldGroup.children.length, state.covers.length, state.puddles.length, state.transformers.length, state.hazards.length];
   const more = s.areas.length > 0;
   buildArenaProps(layout, cx, cz, more);
   area.props = more ? worldGroup.children.slice(marks[0]) : worldGroup.children.slice();
   area.covers = state.covers.slice(more ? marks[1] : 0);
   area.puddles = state.puddles.slice(more ? marks[2] : 0);
   area.transformers = state.transformers.slice(more ? marks[3] : 0);
+  area.hazards = state.hazards.slice(more ? marks[4] : 0);
   area.passage = buildPassage(area, exit);
   s.areas.push(area);
   return area;
@@ -200,6 +211,7 @@ function dropArea(s, i) {
   state.covers = state.covers.filter(c => !a.covers.includes(c));
   state.puddles = state.puddles.filter(c => !a.puddles.includes(c));
   state.transformers = state.transformers.filter(c => !a.transformers.includes(c));
+  state.hazards = state.hazards.filter(c => !a.hazards.includes(c));
   // Der Rückweg ist ab hier zu
   const next = areaAt(s, i + 1), [dx, dz] = DIRS[s.dirs[i]];
   buildBarrier(next.group, next.cx - dx * (H + 0.6), next.cz - dz * (H + 0.6), dz !== 0);
@@ -263,6 +275,7 @@ export function spawnSpots(area, count, rng = Math.random) {
     if (!inside(area.rects, lx, lz, 1.2)) continue;
     if (Math.hypot(x - p.x, z - p.z) < (tries < 600 ? 11 : 6)) continue;
     if (state.covers.some(c => c.alive && Math.abs(x - c.x) < c.w / 2 + 1 && Math.abs(z - c.z) < c.d / 2 + 1)) continue;
+    if (state.hazards.some(h => h.kind !== 'oil' && Math.hypot(x - h.x, z - h.z) < 2.2)) continue;
     if (spots.some(o => Math.hypot(o[0] - x, o[1] - z) < (tries < 600 ? 2.2 : 1.2))) continue;
     spots.push([x, z]);
   }
