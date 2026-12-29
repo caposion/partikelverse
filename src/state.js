@@ -38,6 +38,7 @@ export const state = {
   covers: [],
   puddles: [],
   transformers: [],
+  hazards: [], // Brandherde, Öl, Fässer
   projectiles: [],
   constructs: [],
   clouds: [],
