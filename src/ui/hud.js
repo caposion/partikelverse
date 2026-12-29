@@ -103,7 +103,12 @@ export function updateHud() {
 
 export function renderCharCards(onEditChar, onSelectSync) {
   const grid = document.getElementById('charGrid');
-  grid.innerHTML = getAllChars().map(ch => {
+  const own = state.gameMode === 'story';
+  const list = getAllChars().filter(ch => !own || ch.custom);
+  grid.innerHTML = !list.length ? `<div class="col-span-2 sm:col-span-5 rounded-xl p-4 bg-slate-900/80 border border-violet-500/50 text-center">
+      <div class="text-sm font-black text-white mb-1">Die Story spielst du mit deinem eigenen Charakter</div>
+      <div class="text-[11px] text-slate-300">Erstelle ihn unten in wenigen Schritten. Die fertigen Figuren findest du im Mini-Run.</div>
+    </div>` : list.map(ch => {
     const ev = evaluateChar(ch);
     return `
       <div data-cid="${ch.id}" class="char-card rounded-xl p-3 bg-slate-900/80 border border-slate-700/80 ${state.selectedCharId === ch.id ? 'selected' : ''}" style="--c-accent:${ev.css1}">
