@@ -279,7 +279,7 @@ function storyCleared(n) {
     const camp = buildCamp(areaAt(s, n - 1));
     camp.armed = false;
     change(x => { x.point = n; x.seed = s.seed; });
-    text = 'Boss besiegt! Am Feuer kannst du rasten und speichern.';
+    text = 'Boss besiegt! An der Partikelquelle kannst du rasten und speichern.';
     showToast(text);
   }
   const stage = stageFor(s.streak, save().echo);
