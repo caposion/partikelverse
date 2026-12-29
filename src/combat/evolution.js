@@ -1,6 +1,7 @@
 import { state } from '../state.js';
 import { STAGE_NAMES } from '../data/universeData.js';
 import { praegungChoices } from './memory.js';
+import { TATTOOS, saveRun } from '../progress.js';
 import { sfx, showStageBanner, updateHud } from '../ui/hud.js';
 
 export function updateWeaponVisual() {
@@ -96,51 +97,14 @@ export function openPragungModal(fromTraining = false, onWaveAdvance = null) {
 
   const orgChoices = praegungChoices();
 
-  const tattoos = [
-    {
-      title: 'Spiral-Mal (Arm)',
-      desc: '+35% Reichweite & +25% Schaden · Preis: -30% Block/Parade-Fenster.',
-      warn: player.stance === 0 || currentEval.raw.path === 2 ? 'Konflikt: Schwächt dein KERN-Parade-Fenster!' : '',
-      apply: () => {
-        player.mods.rangeMult += 0.35; player.mods.damageMult += 0.25;
-        player.mods.blockMult *= 0.7; player.runMarks.arms = 'spiral';
-        player.mods.badges.push('Spiral-Mal');
-      }
-    },
-    {
-      title: 'Riss-Narbe (Hochdruck-Düse)',
-      desc: '+32% Schaden & +50% Rückstoß · Preis: +25% Verpuffung im ÜBERZUG.',
-      warn: '',
-      apply: () => {
-        player.mods.damageMult += 0.32; player.mods.kbMult += 0.5;
-        player.mods.ventMult += 0.25; player.runMarks.arms = 'riss';
-        player.mods.badges.push('Riss-Narbe');
-      }
-    },
-    {
-      title: 'Waben-Mal (Brust)',
-      desc: '-30% Partikelkosten & +20% Regeneration · Preis: +0.25s Umschalt-Verzögerung.',
-      warn: player.stage === 4 ? 'Achtung: Hebt sofortigen Symbiose-Wechsel teilweise auf!' : '',
-      apply: () => {
-        player.mods.costMult *= 0.7; currentEval.regen *= 1.2;
-        player.mods.stanceDelayAdd += 0.25; player.runMarks.chest = 'wabe';
-        player.mods.badges.push('Waben-Mal');
-      }
-    },
-    {
-      title: 'Leit-Mal (Beine)',
-      desc: '-40% Dash-Cooldown & sofortiger Stance-Wechsel · Preis: +20% Schaden kurz nach Dash.',
-      warn: '',
-      apply: () => {
-        player.mods.dashCdMult *= 0.6; player.mods.stanceDelayAdd = -0.5;
-        player.mods.vulnAfterDash = true; player.runMarks.legs = 'leit';
-        player.mods.badges.push('Leit-Mal');
-      }
-    }
-  ];
+  const tattoos = TATTOOS.map(t => ({
+    ...t,
+    warn: t.id === 'spiral' && (player.stance === 0 || currentEval.raw.path === 2) ? 'Konflikt: Schwächt dein KERN-Parade-Fenster!'
+      : t.id === 'wabe' && player.stage === 4 ? 'Achtung: Hebt sofortigen Symbiose-Wechsel teilweise auf!' : ''
+  }));
 
   const finishPick = fn => {
-    fn();
+    fn(player);
     if (player.model) player.model.applyMarkVisuals(player.runMarks);
     player.hp = Math.min(player.maxHp, player.hp + 35);
     player.pool = player.maxPool;
@@ -150,6 +114,7 @@ export function openPragungModal(fromTraining = false, onWaveAdvance = null) {
     document.getElementById('upgradeOverlay').classList.add('hidden');
     state.gameState = 'playing';
     if (!fromTraining && onWaveAdvance) onWaveAdvance();
+    if (story && state.story.cleared % 5 === 0) saveRun();
     updateHud();
   };
 
