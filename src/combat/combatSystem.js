@@ -1,5 +1,8 @@
 import { clampInside, outside } from '../world/bounds.js';
-import { updateStory, spawnSpots, stageAfter, nextDirName, isBossArea, record } from '../world/story.js';
+import { updateStory, spawnSpots, stageFor, areaAt, nextDirName, isBossArea, record } from '../world/story.js';
+import { save, change, die, killValue, saveRun } from '../progress.js';
+import { buildCamp, updateCamp } from '../world/camp.js';
+import { openRest } from '../ui/rest.js';
 import { weaknessOf, weakMult, isWeakTarget, addBadge, updateBadge, STANCE_NAMES, STANCE_CSS } from './weakness.js';
 import { updateFormations, FORM_TIME } from '../world/swarm.js';
 import { doSymbiose, updateSymbiose, SYM_COST } from './symbiose.js';
@@ -258,6 +261,9 @@ function storyCleared(n) {
   state.projectiles.forEach(p => dynamicGroup.remove(p.mesh)); state.projectiles = [];
   state.wave = n + 1;
   record(n + 1);
+  const s = state.story;
+  s.streak++;
+  change(x => { x.res = s.res; });
   const boss = isBossArea(n);
   player.hp = Math.min(player.maxHp, player.hp + Math.round(player.maxHp * (boss ? 1 : 0.35)));
   sfx.levelUp();
@@ -268,11 +274,20 @@ function storyCleared(n) {
     text = `Belohnung: +8 Partikel! Weiter nach ${nextDirName(state.story)} zum Boss`;
   }
   showToast(text);
-  const stage = stageAfter(n);
+  // Nach jedem Boss brennt dort ein Ruheort und speichert
+  if (boss) {
+    const camp = buildCamp(areaAt(s, n - 1));
+    camp.armed = false;
+    change(x => { x.point = n; x.seed = s.seed; });
+    text = 'Boss besiegt! Am Feuer kannst du rasten und speichern.';
+    showToast(text);
+  }
+  const stage = stageFor(s.streak, save().echo);
   if (stage && player.stage < stage) {
     setPlayerStage(stage, true, spawnBurst);
     if (stage >= 3) openPragungModal(false, null);
   }
+  if (boss) saveRun();
 }
 
 // Richtige Haltung holt liegende Partikel beim Gegner zurück
@@ -367,6 +382,7 @@ export function damageEnemy(en, dmg, kind = 'normal', kbX = 0, kbZ = 0, isBonus 
 
   if (en.hp <= 0) {
     player.stats.kills++;
+    if (state.story) state.story.res += killValue(en, state.story.area);
     addResonanz(28, () => openPragungModal(true, null), spawnBurst);
     spawnBurst(en.x, 1.2, en.z, en.isEcho ? 0xc084fc : 0xf97316, 16, 6.8, 0.5, 3);
     if (en.dome) { en.model.group.remove(en.dome); en.dome = null; }
@@ -587,6 +603,7 @@ export function damagePlayer(dmg, skipParry = false, source = null, unblockable 
       player.hp = player.maxHp;
       spawnFct('AUTO-HEILUNG', player.x, 2.7, player.z, '#34d399', 14);
     } else {
+      if (state.story) die();
       showEndScreen(false);
     }
   }
@@ -1182,6 +1199,7 @@ export function updateCombatStep(dt) {
   updateSymbiose(dt, symApi());
   if (state.gameMode === 'story') {
     updateStory(dt, { spawnPack, cleared: storyCleared });
+    updateCamp(dt, { rest: openRest, pickup: v => { sfx.pickup(); spawnFct(`✦ ${v} zurück!`, player.x, 2.9, player.z, '#c4b5fd', 18); } });
     if (state.gameState !== 'playing') return; // Prägung oder Sieg unterbrechen den Schritt
   }
 
