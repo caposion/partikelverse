@@ -53,7 +53,23 @@ export function makeLayout(index, seed) {
     if (covers.every(c => !overlaps(t, c, 1.4)) && transformers.every(o => Math.hypot(o.x - t.x, o.z - t.z) > 8)) transformers.push({ x: t.x, z: t.z });
   }
 
-  return { index, theme, name: theme.name, covers, puddles, transformers, docks: rng() < 0.5 };
+  const docks = rng() < 0.5;
+  // Eigener Zufallsstrom, damit gespeicherte Welten ihre Form behalten
+  const hr = mulberry32((seed * 31 + index * 2741) >>> 0), hazards = [];
+  const want = ['fire', 'barrel', 'oil', 'fire', 'barrel', ...(hr() < 0.5 ? ['oil'] : []), ...(hr() < 0.5 ? ['barrel'] : [])];
+  want.forEach(kind => {
+    for (let tries = 0; tries < 60; tries++) {
+      const x = -13 + hr() * 26, z = -13 + hr() * 26, r = kind === 'oil' ? 1.9 : kind === 'fire' ? 1.3 : 0.7;
+      const box = { x, z, w: r * 2, d: r * 2 };
+      if (covers.some(c => overlaps(box, c, 0.8)) || transformers.some(t => Math.hypot(t.x - x, t.z - z) < r + 1.6)) continue;
+      if (puddles.some(p => Math.hypot(p.x - x, p.z - z) < p.r + r) || hazards.some(o => Math.hypot(o.x - x, o.z - z) < 3.4)) continue;
+      if (Math.hypot(x, z - 12) < 5) continue;
+      hazards.push({ kind, x, z });
+      break;
+    }
+  });
+
+  return { index, theme, name: theme.name, covers, puddles, transformers, hazards, docks };
 }
 
 function walls(theme) {
