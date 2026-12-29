@@ -1,4 +1,7 @@
-import { buildStory } from './world/story.js';
+import { STAGE_NAMES } from './data/universeData.js';
+import { buildStory, areaAt } from './world/story.js';
+import { buildCamp } from './world/camp.js';
+import { loadSave, change, storyChar, hpBonus, newWorld } from './progress.js';
 import { state } from './state.js';
 import { loadCustomChars, getCharById } from './data/universeData.js';
 import { evaluateChar } from './data/dnaEngine.js';
@@ -32,6 +35,7 @@ function chooseMode(mode) {
   document.getElementById('menuModeLabel').textContent = mode === 'run' ? 'Mini-Run · 4 Wellen' : mode === 'story' ? 'Story · Endlos' : 'Freies Training';
   sfx.init(); sfx.ui();
   showMenu('menuChar');
+  refreshStoryInfo();
 }
 
 function returnToMenu(screen = 'menuChar') {
@@ -50,6 +54,8 @@ function returnToMenu(screen = 'menuChar') {
   loadPlayerModel(state.currentEval);
   syncStageVisuals();
   renderCharCards(ch => openEditor(ch), syncStageVisuals);
+  document.getElementById('restOverlay').classList.add('hidden');
+  refreshStoryInfo();
 }
 
 function startGame() {
@@ -58,7 +64,9 @@ function startGame() {
   loadArena();
   state.runSeed = Math.floor(Math.random() * 1e9);
 
-  const ev = evaluateChar(getCharById(state.selectedCharId));
+  const story = state.gameMode === 'story', saved = story ? loadSave(state.selectedCharId) : null;
+  const ch = getCharById(state.selectedCharId);
+  const ev = evaluateChar(story ? storyChar(ch) : ch);
   state.currentEval = ev;
   const { player } = state;
 
@@ -111,14 +119,61 @@ function startGame() {
   syncStageVisuals();
   state.gameState = 'playing';
   // Story: die Welt wird gebaut, die Gegner erscheinen beim Betreten der Gebiete
-  if (state.gameMode === 'story') buildStory(state.runSeed);
+  if (story) enterStory(saved);
   else spawnWave(1);
-  showStageBanner(1, 'STUFE 1: ERWACHEN');
+  showStageBanner(player.stage, `STUFE ${player.stage}: ${STAGE_NAMES[player.stage].toUpperCase()}`);
   showToast(`${leg[0]}: ${leg[1]} · ${arm[0]} (ab Stufe 2): ${arm[1]}`);
   updateHud();
 }
 
+// Story: dieselbe Welt ab dem letzten Ruheort, mit dem dort gespeicherten Lauf
+function enterStory(saved) {
+  const { player, currentEval } = state;
+  const seed = saved.seed ?? state.runSeed, run = saved.run;
+  state.runSeed = seed;
+  change(x => { x.seed = seed; });
+  const s = buildStory(seed, saved.point);
+  Object.assign(s, { res: saved.res, orb: saved.orb, streak: run ? run.streak : 0, tattoos: run ? [...run.tattoos] : [], tattooedAt: run ? run.tattooedAt : undefined });
+  player.maxHp = currentEval.hp + hpBonus(saved.level) + (run ? run.hpExtra : 0);
+  player.hp = player.maxHp;
+  if (run) {
+    player.stage = run.stage;
+    player.mods = JSON.parse(JSON.stringify(run.mods));
+    player.runMarks = { ...run.runMarks };
+    player.maxPool = player.pool = run.maxPool;
+    player.memory = { ...run.memory };
+    if (player.model) player.model.applyMarkVisuals(player.runMarks);
+  }
+  state.wave = saved.point + 1;
+  syncStageVisuals();
+  if (saved.point) {
+    const camp = buildCamp(areaAt(s, saved.point - 1));
+    camp.armed = false;
+    Object.assign(player, { x: camp.x, z: camp.z + 2.2, px: camp.x, pz: camp.z + 2.2 });
+    camera.position.set(player.x, 17, player.z + 11.5);
+  }
+}
+
+// Spielstand-Zeile auf der Charakterauswahl
+function refreshStoryInfo() {
+  const box = document.getElementById('storyInfo'), story = state.gameMode === 'story';
+  box.classList.toggle('hidden', !story);
+  const s = story ? loadSave(state.selectedCharId) : null;
+  document.getElementById('btnStart').textContent = !story ? 'Arena starten' : s.seed === null ? 'Welt betreten' : 'Weiterspielen';
+  if (!story) return;
+  document.getElementById('storyInfoText').textContent = `Level ${s.level} · ✦ ${s.res} · ${s.point ? `Ruheort bei Gebiet ${s.point}` : 'noch kein Ruheort'}`;
+  const btn = document.getElementById('btnNewWorld');
+  btn.textContent = 'Neue Welt'; btn.dataset.sure = '';
+  btn.classList.toggle('hidden', s.seed === null);
+  btn.onclick = () => {
+    if (!btn.dataset.sure) { btn.dataset.sure = '1'; btn.textContent = 'Wirklich? Welt verwerfen'; return; }
+    newWorld(state.selectedCharId); refreshStoryInfo();
+    showToast('Neue Welt. Level und Male bleiben.');
+  };
+}
+
 function wireUiButtons() {
+  document.getElementById('charGrid').addEventListener('click', refreshStoryInfo);
   document.getElementById('btnStart').onclick = startGame;
   document.getElementById('btnRetry').onclick = startGame;
   document.getElementById('btnMenuToggle').onclick = () => returnToMenu('menuTitle');
