@@ -1,3 +1,5 @@
+import { weaponTitle, detailOf, BUILDS } from './armForms.js';
+import { STRIKE, HELPER } from '../combat/strikeMarks.js';
 import { moveFor } from './moves.js';
 import { getTalent, QUIRKS, makeDefaultZones } from './universeData.js';
 import { traitLines, DENSITY } from './traits.js';
@@ -24,11 +26,12 @@ export function computeDnaCode(ch) {
   return `${a}${ch.path}-${getTalent(ch.t1).code}-${getTalent(ch.t2).code}-D${String(ch.density).padStart(2, '0')}-S${ch.seed}`;
 }
 
-export function zonesToRunMarks(zones) {
+export function zonesToRunMarks(zones, gen) {
   const z = zones || makeDefaultZones();
+  // Ab gen 4 verändert nur der Schlagarm (rechts) die Attacke
   const armMark = (z.rightArm && z.rightArm.m !== 'none')
     ? z.rightArm.m
-    : (z.leftArm && z.leftArm.m !== 'none' ? z.leftArm.m : 'none');
+    : (!(gen >= 4) && z.leftArm && z.leftArm.m !== 'none' ? z.leftArm.m : 'none');
   return {
     arms: armMark,
     chest: (z.torso && z.torso.m) || 'none',
@@ -38,12 +41,14 @@ export function zonesToRunMarks(zones) {
 
 // Ab gen 3: je Körperstelle genau, was das angeborene Mal tut
 const ZONE_NAMES = { head: 'Kopf', torso: 'Brust', rightArm: 'Rechter Arm', leftArm: 'Linker Arm', legs: 'Beine' };
-function markLines(zones, elem) {
+function markLines(zones, elem, gen) {
   const glide = ['water', 'metal', 'bio', 'frost'].includes(elem);
   const legs = { riss: 'Düsensprung', lichtenberg: 'Zickzack-Sprint', spiral: glide ? 'Gleiten' : 'Schwebe', ring: 'Ringsprung', wabe: 'Sprung mit Aufschlag', leit: 'Faden-Zug' };
   const arm = { riss: 'Düsenstoß', lichtenberg: 'Kettenfäden', spiral: glide ? 'Peitsche' : 'Nebel', ring: 'Wurfring', wabe: 'Klaue', leit: 'Zug' };
   const weapon = { riss: ' Die Waffe stößt härter.', lichtenberg: ' Schläge springen auf Nachbarn.', spiral: ' Schläge reichen weiter.' };
   return Object.entries(zones).filter(([, z]) => z.m !== 'none').map(([id, z]) => {
+    if (gen >= 4 && id === 'rightArm') return `Schlagarm: ${STRIKE[z.m][1]}${z.f ? ' Erzwungen: stärker, kostet beim Auslösen Partikel.' : ''}`;
+    if (gen >= 4 && id === 'leftArm') return `Linker Arm (ab Stufe 2): ${HELPER[z.m][1]}.${z.f ? ' Erzwungen: stärker und teurer.' : ''}`;
     const text = id === 'head' ? HEAD_SIGHT[z.m] : id === 'torso' ? CHEST_REACTION[z.m]
       : id === 'legs' ? `${legs[z.m]}.`
         : `${arm[z.m]} (ab Stufe 2).${id === 'rightArm' ? weapon[z.m] || '' : ''}`;
@@ -111,7 +116,7 @@ export function evaluateChar(ch) {
 
   // Synergies & Conflicts (revealed in Step 4)
   const insights = [];
-  if (ch.gen >= 3) markLines(zones, t1.elem).forEach(text => insights.push({ type: 'ok', text }));
+  if (ch.gen >= 3) markLines(zones, t1.elem, ch.gen).forEach(text => insights.push({ type: 'ok', text }));
   else {
     if (has('spiral') && (ch.mastery === 'Schild-Geometrie' || ch.path === 2 || ch.path === 4)) {
       insights.push({ type: 'warn', text: 'Konflikt: Spiral-Mal verringert die flache Block-/Parade-Fläche spürbar.' });
@@ -150,6 +155,11 @@ export function evaluateChar(ch) {
     : has('ring') ? 'Torso-Schockwellen-Ringe'
     : `${form ? form.label : t1[tier]}-Fokus`;
 
+  if (ch.gen >= 4) {
+    insights.push({ type: 'ok', text: `Waffe: ${weaponTitle(ch)} (${BUILDS[tier].name}, mit ${detailOf(ch).name}). Sie wächst aus dem rechten Arm.` });
+    if (!(zones.rightArm && zones.rightArm.m !== 'none')) insights.push({ type: 'ok', text: `Schlagarm: ${STRIKE.none[1]}` });
+    if (!(zones.leftArm && zones.leftArm.m !== 'none')) insights.push({ type: 'ok', text: 'Linker Arm: keine zweite Fähigkeit, dafür kostet Blocken 20 % weniger.' });
+  }
   insights.push({ type: 'ok', text: `Angriff: ${moveFor(weaponKind).text}.` });
 
   return {
@@ -163,9 +173,9 @@ export function evaluateChar(ch) {
     css1, css2, colorHex, accentHex, armorColor: 0x1e293b,
     hp, poolMax, regen, speed,
     has, hasForced, insights, legRoute, armRoute,
-    runMarks: zonesToRunMarks(zones),
+    runMarks: zonesToRunMarks(zones, ch.gen),
     weaponKind, rmbKind,
-    lmbName: ch.lmbName || WEAPON_NAMES[weaponKind],
+    lmbName: ch.lmbName || (ch.gen >= 4 ? weaponTitle(ch) : WEAPON_NAMES[weaponKind]),
     rmbName: ch.rmbName || (rmbKind === 'prism' ? 'Prismen-Relais' : rmbKind === 'anchor' ? 'Gezeiten-Anker' : rmbKind === 'cluster' ? 'Metall-Cluster' : rmbKind === 'fan' ? 'Splitterfächer' : 'Splitter-Dolch'),
     recName: ch.recName || (rmbKind === 'cluster' ? 'Kipp-Punkt' : 'Recycling'),
     bars: {

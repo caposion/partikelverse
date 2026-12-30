@@ -6,6 +6,7 @@ import { flat, flame, ball } from '../world/comicStyle.js';
 import { addEffect } from './effects.js';
 import { spawnFct, sfx } from '../ui/hud.js';
 import { coverTop, groundY } from '../world/terrain.js';
+import { HELPER, isForged, armMark } from './strikeMarks.js';
 
 const THREE = window.THREE;
 
@@ -22,6 +23,10 @@ export const ROUTES = {
   thread:    { leg: ['FADEN', 'Faden zur nächsten Wand oder Deckung und heranziehen, Prismen in Laufrichtung zuerst', 9, 14, 0.7], arm: ['ZUG', 'Faden-Zug: reißt den nächsten Gegner heran und lähmt ihn', 14, 20] }
 };
 
+// Ab gen 4 hilft der linke Arm: eigene Fähigkeiten (h_…), der rechte Arm ist die Waffe
+const HELP_COST = { riss: 20, lichtenberg: 22, spiral: 20, ring: 18, wabe: 20, leit: 14, impuls: 20 };
+Object.entries(HELPER).forEach(([mark, [name, text]]) => { ROUTES['h_' + mark] = { arm: [name, text, 0, HELP_COST[mark]] }; });
+
 export function routeOf(ev) {
   const elem = ev.t1.elem, tier = ev.tier;
   if (elem === 'fire' || elem === 'electric' || elem === 'water') return { legs: elem, arms: elem };
@@ -34,6 +39,7 @@ export function routeOf(ev) {
 
 export function resetRouting() {
   state.smokes = []; state.trails = [];
+  Object.assign(state.player, { hiveT: 0, leaping: false });
   Object.assign(state.player, { perch: null, glideT: 0, leapT: 0, leapMax: 0, slam: 0, armCd: 0, noBlockT: 0 });
 }
 
@@ -113,7 +119,12 @@ export function legsType() {
 
 // side: 'rightArm' oder 'leftArm'. Den linken Arm gibt es erst mit Tätowierung.
 export function armType(side = 'rightArm') {
-  const ev = state.currentEval, own = inkType(state.player.ink?.[side], ev.t1.elem);
+  const ev = state.currentEval;
+  if (isForged()) {
+    const { mark } = armMark(side);
+    return side === 'leftArm' && HELPER[mark] ? 'h_' + mark : null;
+  }
+  const own = inkType(state.player.ink?.[side], ev.t1.elem);
   return own || innateType(side, ev) || (side === 'rightArm' ? routeOf(ev).arms : null);
 }
 
@@ -192,9 +203,9 @@ export function threadAnchor(mx, mz) {
   return { x, z };
 }
 
-function pullTo(x, z) {
+export function pullTo(x, z) {
   const p = state.player, dx = x - p.x, dz = z - p.z, d = Math.hypot(dx, dz);
-  if (d < 0.3) return;
+  if (d < 0.3) return 0;
   const t = Math.max(0.12, d / 36);
   p.dashVx = dx / t; p.dashVz = dz / t; p.dashTimer = t; p.pulling = true;
   p.dodgeFloor = Math.max(0, t - 0.25); // Ausweichen nur am Anfang, nicht den ganzen Zug
@@ -208,12 +219,15 @@ function pullTo(x, z) {
   };
   place();
   addEffect(line, t, place, false);
+  return t;
 }
 
 // Arme. api: { damage(en, dmg, kind, kx, kz, label), stun(en, t), pushCover() }
-export function armRoute(type, api) {
+export function armRoute(type, api, strong = false) {
   const p = state.player, fx_ = Math.sin(p.angle), fz = Math.cos(p.angle), power = p.mods.damageMult;
   const recoil = (speed) => { p.dashVx = -fx_ * speed; p.dashVz = -fz * speed; p.dashTimer = 0.16; };
+
+  if (type.startsWith('h_')) return helper(type.slice(2), api, strong);
 
   if (type === 'fire') {
     sfx.fire(); ring(p.x, p.z, 4, 0xff7a22);
@@ -282,11 +296,106 @@ export function armRoute(type, api) {
   }
 }
 
+function shootDown(hit) {
+  for (let j = state.projectiles.length - 1; j >= 0; j--) {
+    const s = state.projectiles[j];
+    if (!s.fromPlayer && hit(s)) { dynamicGroup.remove(s.mesh); state.projectiles.splice(j, 1); }
+  }
+}
+
+// ---------- Helfer des linken Arms (ab gen 4). strong = erzwungenes Mal ----------
+function helper(mark, api, strong) {
+  const p = state.player, fx_ = Math.sin(p.angle), fz = Math.cos(p.angle), power = p.mods.damageMult * (strong ? 1.5 : 1);
+  const color = state.currentEval.colorHex;
+  const bolt = (a, b, width = 0.08, time = 0.3) => {
+    const len = Math.max(0.1, Math.hypot(b.x - a.x, b.z - a.z));
+    const m = new THREE.Mesh(new THREE.BoxGeometry(width, width, len), flat(color, 0.95));
+    m.position.set((a.x + b.x) / 2, 1.2 + (p.h || 0), (a.z + b.z) / 2); m.rotation.y = Math.atan2(b.x - a.x, b.z - a.z);
+    addEffect(m, time);
+  };
+  const movable = en => en.type !== 'dummy' && en.type !== 'armorDummy';
+
+  if (mark === 'riss') {
+    const r = strong ? 5.5 : 4.2;
+    sfx.crack(); ring(p.x, p.z, r, 0xf1f5f9); state.shakeIntensity = Math.max(state.shakeIntensity, 0.45);
+    around(p.x, p.z, r, (en, nx, nz) => hitWith(api, en, 8 * power, nx * (strong ? 26 : 19), nz * (strong ? 26 : 19), 'STOSS'));
+  } else if (mark === 'lichtenberg') {
+    sfx.electric();
+    [...state.enemies].filter(en => Math.hypot(en.x - p.x, en.z - p.z) < 9)
+      .sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z)).slice(0, strong ? 5 : 3)
+      .forEach(en => {
+        const time = strong ? 2.4 : 1.6;
+        bolt(p, en, 0.07, 0.5); ring(en.x, en.z, en.r + 0.5, color);
+        api.damage(en, 6 * power, 'electric', 0, 0, 'GEFESSELT');
+        api.stun(en, time);
+      });
+  } else if (mark === 'spiral') {
+    const r = strong ? 6.5 : 5, c = { x: p.x + fx_ * 4.5, z: p.z + fz * 4.5 };
+    sfx.smoke();
+    const whirl = new THREE.Group(); whirl.position.set(c.x, 0.3 + (p.h || 0), c.z);
+    for (let i = 0; i < 3; i++) {
+      const arc = new THREE.Mesh(new THREE.TorusGeometry(r * (0.25 + i * 0.25), 0.08, 6, 30, Math.PI * 1.3), flat(color, 0.85));
+      arc.rotation.x = Math.PI / 2; arc.rotation.z = i * 2.1; whirl.add(arc);
+    }
+    addEffect(whirl, 0.7, (k, step) => { whirl.rotation.y -= step * 12; whirl.scale.setScalar(1 - k * 0.6); }, false);
+    around(c.x, c.z, r, (en, nx, nz, d) => {
+      api.damage(en, 7 * power, 'normal', 0, 0, 'STRUDEL');
+      if (movable(en)) { en.kx = -nx * Math.min(d, r) * 7; en.kz = -nz * Math.min(d, r) * 7; }
+      api.stun(en, strong ? 1.1 : 0.6);
+    });
+  } else if (mark === 'ring') {
+    const r = strong ? 8 : 6;
+    sfx.metal(); ring(p.x, p.z, r, 0x93c5fd); ring(p.x, p.z, r * 0.6, color);
+    shootDown(s => Math.hypot(s.x - p.x, s.z - p.z) < r);
+    state.trails.push({ t: strong ? 1.4 : 0.7, kind: 'ward', r: strong ? 4 : 3 });
+    around(p.x, p.z, r * 0.55, (en, nx, nz) => api.damage(en, 4 * power, 'normal', nx * 9, nz * 9, ''));
+  } else if (mark === 'wabe') {
+    const width = strong ? 5.4 : 3.8, life = strong ? 6.5 : 4.5, x = p.x + fx_ * 1.7, z = p.z + fz * 1.7;
+    sfx.metal();
+    const wall = new THREE.Group(); wall.position.set(x, p.h || 0, z); wall.rotation.y = p.angle;
+    const cells = Math.round(width / 0.72);
+    for (let row = 0; row < 3; row++) {
+      for (let i = 0; i < cells; i++) {
+        const cell = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, 0.16, 6), flat(color, 0.55));
+        cell.rotation.x = Math.PI / 2;
+        cell.position.set((i - (cells - 1) / 2) * 0.72 + (row % 2) * 0.36 - 0.18, 0.4 + row * 0.62, 0);
+        const edge = new THREE.Mesh(new THREE.TorusGeometry(0.4, 0.045, 5, 6), flat(0xf1f5f9, 0.9));
+        edge.position.copy(cell.position); edge.rotation.z = Math.PI / 6;
+        wall.add(cell, edge);
+      }
+    }
+    addEffect(wall, life, k => wall.scale.set(1, Math.min(1, k * 12) * (k > 0.9 ? (1 - k) * 10 : 1), 1), false);
+    state.trails.push({ t: life, kind: 'wall', x, z, fx: fx_, fz, w: width });
+  } else if (mark === 'leit') {
+    const range = strong ? 17 : 12;
+    sfx.ping();
+    // Deckung in Blickrichtung: hinziehen und hinaufsteigen, sonst zur nächsten Wand
+    const goal = state.covers.filter(c => c.alive && c !== p.perch).map(c => ({ c, d: Math.hypot(c.x - p.x, c.z - p.z) }))
+      .filter(o => o.d < range && ((o.c.x - p.x) * fx_ + (o.c.z - p.z) * fz) / (o.d || 1) > 0.75).sort((a, b) => a.d - b.d)[0];
+    const target = goal ? goal.c : threadAnchor(fx_, fz);
+    p.perch = null; p.h = goal ? p.h : 0;
+    const time = pullTo(target.x, target.z);
+    let wait = time;
+    addEffect(new THREE.Group(), time + 0.05, (k, step) => {
+      wait -= step;
+      if (wait > 0 || wait === -99) return;
+      wait = -99;
+      if (goal?.c.alive) climbOnto(goal.c);
+      if (strong) around(p.x, p.z, 3.2, (en, nx, nz) => hitWith(api, en, 14 * p.mods.damageMult, nx * 9, nz * 9, 'AUFSCHLAG'));
+    }, false);
+  } else {
+    const r = strong ? 5.2 : 3.8;
+    sfx.electric(); ring(p.x, p.z, r, 0xfbbf24);
+    around(p.x, p.z, r, en => { api.damage(en, 6 * power, 'electric', 0, 0, ''); api.stun(en, strong ? 1.6 : 1.0); });
+  }
+}
+
 export function updateRouting(dt, api) {
   const p = state.player;
   if (p.armCd > 0) p.armCd -= dt;
   if (p.armCd2 > 0) p.armCd2 -= dt;
   if (p.noBlockT > 0) p.noBlockT -= dt;
+  if (p.hiveT > 0) p.hiveT -= dt;
   if (p.glideT > 0) {
     p.glideT -= dt;
     // Nicht in einem Container landen: so lange weitersegeln, bis der Boden frei ist
@@ -333,6 +442,20 @@ export function updateRouting(dt, api) {
         api.burst?.(p.x, 0.6, p.z, state.currentEval.colorHex, 4, 4, 0.25, 0.5);
       }
       around(p.x, p.z, 1.3, en => { if (!t.hit.has(en)) { t.hit.add(en); hitWith(api, en, 14 * p.mods.damageMult, 0, 0, 'ZICKZACK'); } });
+      if (t.t <= 0) state.trails.splice(i, 1);
+    } else if (t.kind === 'ward') {
+      // Abwehrwelle: Geschosse in Reichweite verpuffen
+      shootDown(s => Math.hypot(s.x - p.x, s.z - p.z) < t.r);
+      if (t.t <= 0) state.trails.splice(i, 1);
+    } else if (t.kind === 'wall') {
+      // Wabenwand: hält Geschosse auf und Gegner draußen
+      const local = o => ({ side: (o.x - t.x) * t.fz - (o.z - t.z) * t.fx, along: (o.x - t.x) * t.fx + (o.z - t.z) * t.fz });
+      shootDown(s => { const l = local(s); return Math.abs(l.side) < t.w / 2 && Math.abs(l.along) < 0.6; });
+      state.enemies.forEach(en => {
+        if (en.type === 'dummy' || en.type === 'armorDummy') return;
+        const l = local(en), r = (en.r || 0.6) + 0.3;
+        if (Math.abs(l.side) < t.w / 2 && Math.abs(l.along) < r) { const push = (l.along < 0 ? -r : r) - l.along; en.x += t.fx * push; en.z += t.fz * push; }
+      });
       if (t.t <= 0) state.trails.splice(i, 1);
     } else if (t.kind === 'disc') {
       const k = 1 - Math.max(0, t.t) / 0.9, out = Math.sin(Math.PI * k) * 8;

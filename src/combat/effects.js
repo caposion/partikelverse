@@ -205,11 +205,25 @@ export function weaponTrail(kind, x, z, angle, range, color, dir = 1, radius = 2
 }
 
 // Geworfener Ring: fliegt hinaus, kehrt zur Figur zurück. turn() am Wendepunkt, sweep() jedes Bild
-export function throwRing(x, z, angle, range, color, sweep, turn) {
+export function throwRing(x, z, angle, range, color, sweep, turn, form) {
   const g = new THREE.Group();
-  g.add(new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.11, 8, 22), flat(color, 0.95)));
-  g.add(new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.05, 6, 6), flat(0xffffff, 0.95)));
-  g.children.forEach(m => { m.rotation.x = Math.PI / 2; });
+  if (form === 'f_bumerang') {
+    [-1, 1].forEach(s => {
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.1, 0.28), flat(color, 0.95));
+      bar.position.set(s * 0.36, 0, -s * 0); bar.rotation.y = s * 0.6; bar.position.z = -0.24;
+      g.add(bar);
+    });
+  } else if (form === 'f_wurfklingen') {
+    [0, 2.1, 4.2].forEach(a => {
+      const blade = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.75, 4).rotateX(Math.PI / 2), flat(color, 0.95));
+      blade.position.set(Math.sin(a) * 0.45, 0, Math.cos(a) * 0.45); blade.rotation.y = a + Math.PI / 2;
+      g.add(blade);
+    });
+  } else {
+    g.add(new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.11, 8, 22), flat(color, 0.95)));
+    g.add(new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.05, 6, 6), flat(0xffffff, 0.95)));
+    g.children.forEach(m => { m.rotation.x = Math.PI / 2; });
+  }
   g.position.set(x, 1.15, z);
   let back = false, px = x, pz = z;
   addEffect(g, 0.74, (k0, dt) => {

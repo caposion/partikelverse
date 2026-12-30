@@ -21,7 +21,8 @@ import { resetSenses, updateSenses, blockHit, afterHit, afterBlock, surviveDeath
 import { chestReaction, updateInnate, resetInnate } from './innate.js';
 import { resetWege, updateWege, onParry, onSwing, onConstructReturn, wegeRange } from './wege.js';
 import { groundY, applyHeight, coverTop } from '../world/terrain.js';
-import { ROUTES, legsType, armType, legRoute, armRoute, updateRouting, resetRouting, inSmoke, smokeWall } from './routing.js';
+import { strike as strikeArm, blockFactor, armMark, isForged } from './strikeMarks.js';
+import { ROUTES, legsType, armType, legRoute, armRoute, updateRouting, resetRouting, inSmoke, smokeWall, pullTo } from './routing.js';
 import { initEnemyAI, updateEnemyAI, updateIcons, resolveHit, stun } from './ai.js';
 import { elementAttack, updateEffects, dissolve, addEffect, weaponTrail, throwRing } from './effects.js';
 import { setPlayerStage, addResonanz, openPragungModal, updateWeaponVisual } from './evolution.js';
@@ -664,7 +665,7 @@ export function damagePlayer(dmg, skipParry = false, source = null, unblockable 
   note('hurt');
   if (!unblockable && player.blocking && front) {
     mult *= 0.15; note('block');
-    player.pool -= dmg * 1.1 * player.mods.blockCost * player.mods.costMult; player.poolDelay = 0.9;
+    player.pool -= dmg * 1.1 * player.mods.blockCost * player.mods.costMult * blockFactor(); player.poolDelay = 0.9;
     player.useX = player.x + Math.sin(player.angle) * 2; player.useZ = player.z + Math.cos(player.angle) * 2;
     sfx.metal();
     afterBlock();
@@ -673,6 +674,7 @@ export function damagePlayer(dmg, skipParry = false, source = null, unblockable 
       spawnFct('DECKUNG GEBROCHEN!', player.x, 2.9, player.z, '#fbbf24', 16);
     }
   }
+  if (player.hiveT > 0) mult *= player.hiveStrong ? 0.4 : 0.6; // Wabenschutz
   player.hp = Math.max(0, player.hp - dmg * mult);
   state.shakeIntensity = Math.max(state.shakeIntensity, 0.35);
   sfx.hurt();
@@ -701,8 +703,26 @@ export function doLmbAttack(heavy = false) {
   const thrift = tier === 'low' ? 0.85 : tier === 'high' ? 1.15 : 1;
   const st = STANCES[player.stance], pure = player.stance === 0, coated = player.stance === 2;
   const move = moveFor(currentEval.weaponKind);
-  let paid = spend((heavy ? 22 : 9 * player.mods.lightCost) * thrift * st.cost * move.cost, reachX, reachZ);
-  if (!paid && heavy) { heavy = false; paid = spend(9 * player.mods.lightCost * thrift * st.cost * move.cost, reachX, reachZ); }
+  // Mal am Schlagarm (ab gen 4)
+  const arm = strikeArm(), mark = arm?.mark;
+  // Leit-Mal: erst der Satz zum Gegner, dann der Schlag
+  if (mark === 'leit' && heavy && !player.leaping) {
+    const dx0 = Math.sin(player.angle), dz0 = Math.cos(player.angle);
+    const goal = state.enemies.map(en => ({ en, d: Math.hypot(en.x - player.x, en.z - player.z) }))
+      .filter(o => o.d > 3 && o.d < (arm.forced ? 14 : 10) && ((o.en.x - player.x) * dx0 + (o.en.z - player.z) * dz0) / o.d > 0.6)
+      .sort((a, b) => a.d - b.d)[0];
+    if (goal) {
+      if (arm.forced && spend(8)) spawnFct('GEZOGEN!', player.x, 2.9, player.z, '#fbbf24', 13);
+      player.angle = Math.atan2(goal.en.x - player.x, goal.en.z - player.z);
+      const time = pullTo(goal.en.x - (goal.en.x - player.x) / goal.d * 1.6, goal.en.z - (goal.en.z - player.z) / goal.d * 1.6);
+      player.attackCd = time;
+      state.followUps.push({ t: time, run: () => { player.attackCd = 0; player.leaping = true; doLmbAttack(true); player.leaping = false; } });
+      return;
+    }
+  }
+  const pureArm = mark === 'none' ? 0.85 : 1;
+  let paid = spend((heavy ? 22 : 9 * player.mods.lightCost) * thrift * st.cost * move.cost * pureArm, reachX, reachZ);
+  if (!paid && heavy) { heavy = false; paid = spend(9 * player.mods.lightCost * thrift * st.cost * move.cost * pureArm, reachX, reachZ); }
   player.combo = !heavy && player.comboTimer > 0 ? (player.combo % 3) + 1 : 1;
   player.comboTimer = 1.1;
   player.swingId++;
@@ -721,7 +741,8 @@ export function doLmbAttack(heavy = false) {
 
   const stageDmgMult = player.stage === 1 ? 0.78 : player.stage === 2 ? 1.0 : player.stage === 3 ? 1.15 : 1.30;
   const stageRangeMult = player.stage === 1 ? 0.80 : player.stage === 4 ? 1.15 : 1.0;
-  const baseRange = st.range * stageRangeMult * player.mods.rangeMult * (heavy ? 1.15 : 1) * wegeRange() * (currentEval.form?.range || 1) * move.reach;
+  const baseRange = st.range * stageRangeMult * player.mods.rangeMult * (heavy ? 1.15 : 1) * wegeRange() * (currentEval.form?.range || 1) * move.reach
+    * (mark === 'spiral' ? (arm.inked ? 1.15 : arm.forced ? 1.12 : 1) : 1);
   const baseDmg = move.dmg * (currentEval.form?.dmg || 1) * (weakFallback ? 9 : st.dmg) * stageDmgMult * player.mods.damageMult * (heavy ? player.mods.heavyMult : finisher ? player.mods.finisherMult : 1);
   if (heavy) { state.shakeIntensity = Math.max(state.shakeIntensity, 0.4); spawnFct('WUCHT!', player.x, 2.7, player.z, '#ffb347', 15); onHeavy(); }
   // Im Kern schlägt nur die Waffe: kein Element, keine Elementreaktion der Welt
@@ -786,7 +807,7 @@ export function doLmbAttack(heavy = false) {
       // Nur ein erhobener Schild von vorn lässt leichte Geist-Angriffe abprallen
       const front = (Math.sin(en.angle) * -dx + Math.cos(en.angle) * -dz) / (d || 1) > -0.2;
       const shieldUp = en.type === 'armorDummy' || (en.guard && en.ai !== 'windup' && en.ai !== 'recover' && en.ai !== 'stunned');
-      if (currentEval.raw.archetype === 'mind' && !heavy && shieldUp && front && en.lagTimer <= 0 && !(en.burnT > 0 || en.chillT > 0)) {
+      if (mark !== 'spiral' && currentEval.raw.archetype === 'mind' && !heavy && shieldUp && front && en.lagTimer <= 0 && !(en.burnT > 0 || en.chillT > 0)) {
         sfx.ping();
         spawnFct('ABGEPRALLT!', en.x, 2.7, en.z, '#94a3b8', 13);
         spawnBurst(en.x, 1.2, en.z, 0xe2e8f0, 5, 4, 0.2);
@@ -798,9 +819,11 @@ export function doLmbAttack(heavy = false) {
       }
       if (!hitEnemies.includes(en)) hitEnemies.push(en);
       const dmgKind = pure ? 'normal' : (elem === 'frost' || frostPath) ? 'frost' : elem;
-      const kb = move.kb * (elem === 'water' || player.runMarks.arms === 'riss' ? 6.5 : pure ? 4.5 : 3.0) * player.mods.kbMult * (currentEval.form && currentEval.raw.archetype === 'matter' ? 1.35 : 1);
+      const kb = move.kb * (elem === 'water' || (!arm && player.runMarks.arms === 'riss') ? 6.5 : pure ? 4.5 : 3.0) * player.mods.kbMult * (currentEval.form && currentEval.raw.archetype === 'matter' ? 1.35 : 1);
       if (en.dome && heavy && ++en.domeHits >= 3) breakDome(en);
       const res = resolveHit(en, heavy);
+      // Drall durchbohrt Schilde
+      if (mark === 'spiral' && res.blocked) Object.assign(res, { blocked: false, mult: 1, label: 'DURCHBOHRT!' });
       if ((player.h || 0) - (en.h || 0) > 0.8 && !res.blocked) { res.mult *= 1.35; res.label = res.label || 'VON OBEN!'; }
       if (!res.blocked) note(heavy ? 'heavy' : 'light');
       if (res.label === 'KONTER!' || res.label === 'FLANKE!') note('opening');
@@ -836,7 +859,9 @@ export function doLmbAttack(heavy = false) {
     });
   }
 
-  if (player.runMarks.arms === 'lichtenberg' && hitEnemies.length > 0) {
+  if (arm) strikeEffects(arm, { hits: hitEnemies, finisher, dmg: baseDmg, dirX, dirZ, color: currentEval.colorHex });
+
+  if (!arm && player.runMarks.arms === 'lichtenberg' && hitEnemies.length > 0) {
     const src = hitEnemies[0];
     state.enemies.forEach(other => {
       if (other !== src && Math.hypot(other.x - src.x, other.z - src.z) < 6.5) {
@@ -857,7 +882,10 @@ export function doLmbAttack(heavy = false) {
   onSwing(wegeApi(), { hits: hitEnemies.filter(en => state.enemies.includes(en)), heavy, finisher, dmg: baseDmg });
   };
 
+  if (mark === 'spiral' && !beam) weaponTrail('drill', player.x, player.z, player.angle, baseRange, hue, player.swingDir);
+
   if (move.shape === 'thrown' && !beam) {
+    player.model.throwArm?.(0.74);
     let pass = new Set();
     const coverHit = new Set();
     throwRing(player.x, player.z, player.angle, baseRange, hue, (x, z, back) => {
@@ -871,7 +899,7 @@ export function doLmbAttack(heavy = false) {
           coverHit.add(c); damageCover(c, baseDmg, !pure && (frostPath || elem === 'frost'));
         }
       });
-    }, () => { settle(); pass = new Set(); });
+    }, () => { settle(); pass = new Set(); }, currentEval.weaponKind);
   } else {
     sweepArea(true);
     settle();
@@ -899,6 +927,54 @@ export function doLmbAttack(heavy = false) {
       triggerTransformer(tf, currentEval.raw.archetype === 'mind');
     }
   });
+}
+
+// Erzwungene Male wirken deutlich stärker, kosten dafür bei jedem Auslösen Partikel
+function strikeEffects(arm, { hits, finisher, dmg, dirX, dirZ, color }) {
+  const { player } = state, { mark } = arm;
+  const fires = (mark === 'riss' || mark === 'ring') ? finisher
+    : mark === 'impuls' ? finisher && hits.length > 0
+      : (mark === 'lichtenberg' || mark === 'wabe' || mark === 'spiral') && hits.length > 0;
+  if (!fires) return;
+  const cost = { riss: 10, ring: 10, impuls: 8, lichtenberg: 5, wabe: 4, spiral: 3 }[mark];
+  const strong = arm.forced && spend(cost);
+  if (mark === 'riss') {
+    const len = strong ? 10 : 7, wide = strong ? 1.4 : 0.9;
+    sfx.crack(); state.shakeIntensity = Math.max(state.shakeIntensity, 0.45);
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(wide, 0.2, len), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.7 }));
+    beam.position.set(player.x + dirX * len / 2, 1.1 + (player.h || 0), player.z + dirZ * len / 2); beam.rotation.y = player.angle;
+    addEffect(beam, 0.2);
+    [...state.enemies].forEach(en => {
+      const dx = en.x - player.x, dz = en.z - player.z, along = dx * dirX + dz * dirZ;
+      if (along > 0 && along < len + en.r && Math.abs(dx * dirZ - dz * dirX) < wide + en.r) damageEnemy(en, dmg * (strong ? 1.2 : 0.7), 'normal', dirX * 11, dirZ * 11, true, 'DRUCKSTOSS');
+    });
+  } else if (mark === 'ring') {
+    const r = strong ? 5.8 : 4.2;
+    sfx.metal();
+    const wave = new THREE.Mesh(new THREE.RingGeometry(r * 0.8, r, 36), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.7, side: THREE.DoubleSide }));
+    wave.rotation.x = -Math.PI / 2; wave.position.set(player.x, 0.2 + (player.h || 0), player.z);
+    addEffect(wave, 0.3, k => wave.scale.setScalar(0.3 + k * 0.7), false);
+    [...state.enemies].forEach(en => {
+      const dx = en.x - player.x, dz = en.z - player.z, d = Math.hypot(dx, dz) || 1;
+      if (d < r + en.r) damageEnemy(en, dmg * (strong ? 0.9 : 0.55), 'normal', dx / d * 8, dz / d * 8, true, 'RUNDWELLE');
+    });
+  } else if (mark === 'lichtenberg') {
+    const src = hits[0], r = strong ? 8 : 6;
+    [...state.enemies].filter(en => en !== src && Math.hypot(en.x - src.x, en.z - src.z) < r).slice(0, strong ? 6 : 3).forEach(en => {
+      spawnArcLine(src.x, 1.2, src.z, en.x, 1.2, en.z, color, 0.2);
+      damageEnemy(en, dmg * (strong ? 0.75 : 0.45), 'electric', 0, 0, false);
+    });
+  } else if (mark === 'impuls') {
+    hits.filter(en => state.enemies.includes(en) && en.ai).forEach(en => stun(en, strong ? 1.4 : 0.8));
+  } else if (mark === 'wabe') {
+    player.hiveT = strong ? 2.6 : 1.6; player.hiveStrong = strong;
+    const shell = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 0.95, 1.7, 6, 2, true), new THREE.MeshBasicMaterial({ color, wireframe: true, transparent: true, opacity: 0.7 }));
+    const place = () => shell.position.set(player.x, 1.0 + (player.h || 0), player.z);
+    place(); addEffect(shell, player.hiveT, place, false);
+  } else if (mark === 'spiral' && strong) {
+    // Erzwungener Drall bohrt nach
+    hits.filter(en => state.enemies.includes(en)).forEach(en => damageEnemy(en, dmg * 0.35, 'normal', 0, 0, true, 'DRALL'));
+  }
 }
 
 function wegeApi() {
@@ -1095,11 +1171,14 @@ export function doArm(side = 'rightArm') {
   if (!type) return; // linker Arm ohne Tätowierung
   if (player.stage < 2) { spawnFct('🔒 ARM-ROUTING AB STUFE 2!', player.x, 2.6, player.z, '#fbbf24', 13); return; }
   sfx.init();
-  if (!payRoute(ROUTES[type].arm)) return;
+  // Erzwungene Male wirken auch hier stärker und kosten mehr (ab gen 4)
+  const strong = isForged() && armMark(side).forced;
+  const cost = [...ROUTES[type].arm]; if (strong) cost[3] *= 1.5;
+  if (!payRoute(cost)) return;
   player[cd] = 3.0;
   player.aimLock = 0.45;
   player.swingAnim = 'slash'; player.swingMax = player.swing = 0.42; player.swingDir = side === 'leftArm' ? -1 : 1; player.swingHeavy = false; player.swingId++;
-  armRoute(type, routeApi());
+  armRoute(type, routeApi(), strong);
 }
 
 export function setStance(s) {
@@ -1173,10 +1252,10 @@ export function updateCombatStep(dt) {
   if (player.comboTimer > 0) player.comboTimer -= dt;
   if (player.blocking) player.blockAge += dt;
   // Knöpfe ausgrauen, wenn die Partikel nicht reichen
-  const legs = ROUTES[legsType()].leg, arms = ROUTES[armType()].arm, left = armType('leftArm');
+  const legs = ROUTES[legsType()].leg, right = armType(), left = armType('leftArm');
   const short = (ids, amount) => ids.forEach(id => document.getElementById(id).classList.toggle('noparts', player.pool < amount));
   short(['mobDashBtn', 'actDash'], particleCost(legs[3] * player.mods.dashCost) * 0.75);
-  short(['mobArmBtn'], particleCost(arms[3] * player.mods.dashCost) * 0.75);
+  if (right) short(['mobArmBtn'], particleCost(ROUTES[right].arm[3] * player.mods.dashCost) * 0.75);
   if (left) short(['mobArm2Btn'], particleCost(ROUTES[left].arm[3] * player.mods.dashCost) * 0.75);
   short(['mobRmbBtn', 'actRmb'], particleCost(20 * player.mods.constructCost));
   short(['mobSymBtn', 'actSym'], particleCost(SYM_COST));

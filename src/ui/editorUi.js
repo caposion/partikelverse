@@ -10,6 +10,7 @@ import { HAIR_STYLES, BEARD_STYLES } from '../world/hair.js';
 import { HEADGEAR } from '../data/appearance.js';
 import { syncStageVisuals } from '../combat/evolution.js';
 import { ROUTES, routeOf, markType } from '../combat/routing.js';
+import { STRIKE } from '../combat/strikeMarks.js';
 import { sfx, showToast, renderCharCards } from './hud.js';
 
 let draft = null;
@@ -20,6 +21,11 @@ let callbacks = { onStartGame: null, onReturnMenu: null };
 // Großer Zahlenraum: derselbe Seed zweimal ist praktisch ausgeschlossen
 // Wie im Spiel: ein angeborenes Mal geht vor, sonst entscheidet das Element
 function bodyType(ev, zone) {
+  if (ev.raw.gen >= 4 && zone !== 'legs') {
+    // Ab gen 4: rechts die Waffe (kein Knopf), links der Helfer
+    const own = ev.raw.zones?.[zone]?.m;
+    return zone === 'leftArm' && own && own !== 'none' ? 'h_' + own : null;
+  }
   const m = ev.raw.gen >= 3 && ev.raw.zones?.[zone]?.m;
   if (m && m !== 'none') return markType(m, ev.t1.elem);
   return zone === 'legs' ? routeOf(ev).legs : zone === 'rightArm' ? routeOf(ev).arms : null;
@@ -46,7 +52,7 @@ function createBlankDraft() {
     t2: 'metall',
     mastery: MASTERIES[0],
     density: 55,
-    gen: 3,
+    gen: 4,
     seed: newSeed(),
     mass: 52,
     age: 29,
@@ -265,7 +271,7 @@ function renderStep4() {
     <div class="rounded-xl bg-slate-900/85 border border-slate-700/80 p-2.5">
       <div class="text-[9.5px] font-black uppercase text-slate-400">Körper-Routing</div>
       <div class="text-slate-200 mt-0.5"><strong>Beine:</strong> ${ROUTES[bodyType(ev, 'legs')].leg[1]}</div>
-      <div class="text-slate-200"><strong>Rechter Arm:</strong> ${ROUTES[bodyType(ev, 'rightArm')].arm[1]}</div>
+      <div class="text-slate-200"><strong>${ev.raw.gen >= 4 ? 'Schlagarm' : 'Rechter Arm'}:</strong> ${ev.raw.gen >= 4 ? STRIKE[ev.raw.zones?.rightArm?.m || 'none'][1] : ROUTES[bodyType(ev, 'rightArm')].arm[1]}</div>
       ${bodyType(ev, 'leftArm') ? `<div class="text-slate-200"><strong>Linker Arm:</strong> ${ROUTES[bodyType(ev, 'leftArm')].arm[1]}</div>` : ''}
     </div>
     <div class="rounded-xl bg-slate-900/85 border border-slate-700/80 p-2.5">

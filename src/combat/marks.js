@@ -26,7 +26,7 @@ export function liveZones(player) {
 export function syncMarks() {
   const p = state.player, ev = state.currentEval;
   if (!p.zones) return false;
-  const zones = liveZones(p), next = zonesToRunMarks(zones);
+  const zones = liveZones(p), next = zonesToRunMarks(zones, ev.raw.gen);
   ['arms', 'chest', 'legs'].forEach(slot => {
     if (next[slot] === p.runMarks[slot]) return;
     stats(p.mods, p.runMarks[slot], -1); stats(p.mods, next[slot], 1);

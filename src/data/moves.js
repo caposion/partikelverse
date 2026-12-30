@@ -1,3 +1,5 @@
+import { FORM_BY_ID } from './armForms.js';
+
 // Jede Waffe greift anders an: Trefferform, Takt und Bewegung. dmg je Treffer, cd und cost als Faktor zum Grundschlag
 // shape: cone = Bogen vor dir · line = schmal und lang · fork = zwei Linien · circle = Einschlag vor dir · thrown = fliegt und kehrt zurück
 export const MOVES = {
@@ -30,4 +32,4 @@ export const MOVES = {
   drill:    { shape: 'line', anim: 'drill', trail: 'drill', reach: 1.0, width: 0.65, dmg: 0.42, cd: 1.15, cost: 1.05, kb: 0.25, hits: [0.09, 0.18],
               text: 'Bohrstoß: drei Treffer nacheinander in einer Bahn' }
 };
-export const moveFor = kind => MOVES[kind] || MOVES.blade;
+export const moveFor = kind => MOVES[kind] || FORM_BY_ID[kind]?.move || MOVES.blade;

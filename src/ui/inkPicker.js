@@ -4,6 +4,7 @@ import { INKS, INK_ZONES } from '../progress.js';
 import { MARK_NAMES } from '../data/universeData.js';
 import { EYE, HEART } from '../data/organs.js';
 import { ROUTES, inkType, legsType, armType } from '../combat/routing.js';
+import { STRIKE, HELPER, markKey, armMark, isForged } from '../combat/strikeMarks.js';
 
 export function setInk(p, zone, mark) {
   p.ink = { ...p.ink, [zone]: mark };
@@ -16,6 +17,12 @@ function ability(zone, mark) {
   if (zone === 'chest') {
     if (mark === 'herz') return { name: HEART[elem][0], text: HEART[elem][1] };
     return mark ? { name: 'RUNDUM', text: 'Deine Schläge treffen ringsum, auch hinter dir.' } : null;
+  }
+  if (isForged() && zone !== 'legs') {
+    // Ab gen 4: rechts verändert das Mal die Attacke, links gibt es den Helfer
+    const key = mark ? markKey(mark) : armMark(zone).mark;
+    const entry = zone === 'rightArm' ? STRIKE[key] : HELPER[key];
+    return entry ? { name: entry[0], text: entry[1] } : null;
   }
   const type = mark ? inkType(mark, elem) : zone === 'legs' ? legsType() : armType(zone);
   if (!type) return null;

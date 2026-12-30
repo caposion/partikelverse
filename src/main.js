@@ -20,6 +20,7 @@ import { syncStageVisuals, setPlayerStage, openPragungModal } from './combat/evo
 import { sfx, showToast, showStageBanner, updateFcts, updateHud, renderCharCards } from './ui/hud.js';
 import { applyTraits } from './data/traits.js';
 import { ROUTES, legsType, armType } from './combat/routing.js';
+import { isForged } from './combat/strikeMarks.js';
 import { initControls, applyDeviceMode } from './ui/controls.js';
 import { initEditorUi, openEditor, tickEditorParticleCanvas } from './ui/editorUi.js';
 
@@ -138,8 +139,9 @@ function startGame() {
   if (story) enterStory(saved);
   else spawnWave(1);
   showStageBanner(player.stage, `STUFE ${player.stage}: ${STAGE_NAMES[player.stage].toUpperCase()}`);
-  const leg = ROUTES[legsType()].leg, arm = ROUTES[armType()].arm;
-  showToast(`${leg[0]}: ${leg[1]} · ${arm[0]} (ab Stufe 2): ${arm[1]}`);
+  const leg = ROUTES[legsType()].leg, side = isForged() ? 'leftArm' : 'rightArm', arm = ROUTES[armType(side)]?.arm;
+  const weapon = isForged() ? `${ev.lmbName} (ab Stufe 2) · ` : '';
+  showToast(`${weapon}${leg[0]}: ${leg[1]}${arm ? ` · ${arm[0]} (ab Stufe 2): ${arm[1]}` : ''}`);
   updateHud();
 }
 

@@ -9,6 +9,8 @@ import { generateSkin } from '../data/skinGenerator.js';
 import { appearanceOf } from '../data/appearance.js';
 import { buildWeapon } from './weapons.js';
 import { weaponMaterial } from './weaponMaterial.js';
+import { forgeArm } from './armForge.js';
+import { BUILDS, detailOf } from '../data/armForms.js';
 
 const THREE = window.THREE;
 const SCALE = 1.4;                       // Modell ist 1,75 m, das Spiel rechnet mit ca. 2,45
@@ -87,6 +89,8 @@ export function buildHeroMesh(evalDef) {
 
   const g = new THREE.Group();
   const figure = new THREE.Group(); figure.scale.setScalar(SCALE * a.height); g.add(figure);
+  // Ab gen 4 spiegeln: so sitzt die Waffe auch anatomisch am rechten Arm der Figur
+  if (ch.gen >= 4) figure.scale.x = -figure.scale.x;
 
   // --- Körper ---------------------------------------------------------
   const skel = buildSkeleton(body, a);
@@ -338,8 +342,35 @@ export function buildHeroMesh(evalDef) {
   const weaponGroup = new THREE.Group(); grip.add(weaponGroup);
   // Ab gen 2: Werkstoff vom Sekundär-Talent; zweimal dasselbe Talent = reine Form aus dem Element
   const made = evalDef.raw?.gen >= 2 ? weaponMaterial(evalDef) : null;
-  const weaponMesh = buildWeapon(evalDef.weaponKind, primary, made);
-  weaponGroup.add(weaponMesh);
+  let weaponMesh, forged = null, formArm = null;
+  if (evalDef.raw?.gen >= 4) {
+    // Ab gen 4 wird der Unterarm selbst zur Waffe
+    const e = skel.pos('LeftForeArm'), h = skel.pos('LeftHand');
+    const dir = new THREE.Vector3(h[0] - e[0], h[1] - e[1], h[2] - e[2]);
+    forged = forgeArm({
+      form: evalDef.weaponKind, color: primary, material: made, build: BUILDS[evalDef.tier] || BUILDS.mid,
+      detail: detailOf(evalDef.raw).id, armRadius: 0.048 * a.arms, armLength: dir.length()
+    });
+    weaponMesh = forged.head;
+    weaponGroup.add(forged.grow);
+    const sleeve = forged.sleeve;
+    sleeve.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+    skel.at('LeftForeArm').add(sleeve);
+    sleeve.visible = false;
+    // Die Waffe setzt am Handgelenk an und läuft in Unterarm-Richtung etwas nach unten aus
+    grip.quaternion.multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(0.22, 0, 0)));
+    const base = grip.scale.x;
+    // Umformen an/aus: die Hand geht in der Waffe auf
+    formArm = on => {
+      const was = sleeve.visible, shrink = on ? 0.04 : 1;
+      hand.scale.setScalar(shrink); grip.scale.setScalar(base / shrink);
+      sleeve.visible = on;
+      if (on && !was) forged.form();
+    };
+  } else {
+    weaponMesh = buildWeapon(evalDef.weaponKind, primary, made);
+    weaponGroup.add(weaponMesh);
+  }
   const shieldMesh = new THREE.Mesh(
     new THREE.CylinderGeometry(0.95, 0.95, 1.2, 40, 1, true, -Math.PI * 0.38, Math.PI * 0.76),
     new THREE.MeshBasicMaterial({ color: primary, transparent: true, opacity: 0.0, side: THREE.DoubleSide })
@@ -353,6 +384,6 @@ export function buildHeroMesh(evalDef) {
 
   return {
     hand: skel.at('LeftHand'), skinTitle: look.title, look, appearance: a, pose: anim, group: g, legL, legR, armL, armR, weaponGroup, weaponMesh,
-    bootMat, shieldMesh, symbioseAura, torsoMat, applyMarkVisuals
+    bootMat, shieldMesh, symbioseAura, torsoMat, applyMarkVisuals, formArm, throwArm: forged?.throwAway
   };
 }

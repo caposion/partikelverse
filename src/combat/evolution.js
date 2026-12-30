@@ -14,7 +14,8 @@ export function updateWeaponVisual() {
   if (currentEval.raw.gen >= 2) {
     // Kern: blanke Waffe · Balance: leichter Überzug · Überzug: ganz umhüllt, immer im Primär-Element
     const st = player.stance;
-    wm.scale.set(...[[1.15, 1.05, 1.1], [1, 1, 1], [1.2, 1.1, 1.15]][st]);
+    const size = [[1.15, 1.05, 1.1], [1, 1, 1], [1.2, 1.1, 1.15]][st];
+    wm.scale.set(...size); wm.userData.stanceScale?.(...size);
     player.model.shieldMesh.material.opacity = st === 0 ? Math.max(0.08, 0.28 * player.mods.blockMult) : st === 1 ? 0.08 : 0;
     wrap(wm, st, currentEval.colorHex);
     coat(player.model, st === 2 ? currentEval.colorHex : null);
@@ -41,12 +42,21 @@ function wrap(weapon, stance, color) {
   if (!weapon.userData.shells) {
     const THREE = window.THREE, mat = new THREE.MeshBasicMaterial({ color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
     const parts = [];
-    weapon.traverse(o => { if (o.material === weapon.material) parts.push(o); });
-    weapon.userData.shells = parts.map(p => { const m = new THREE.Mesh(p.geometry, mat); p.add(m); return m; });
+    // Umgeformte Arme bringen ihre Körperteile selbst mit (Waffe und Unterarm)
+    if (weapon.userData.parts) parts.push(...weapon.userData.parts);
+    else weapon.traverse(o => { if (o.material === weapon.material) parts.push(o); });
+    weapon.userData.shells = parts.map(p => {
+      const m = new THREE.Mesh(p.geometry, mat); p.add(m);
+      p.geometry.computeBoundingBox();
+      m.userData.center = p.geometry.boundingBox.getCenter(new THREE.Vector3());
+      return m;
+    });
   }
   weapon.userData.shells.forEach(m => {
     m.visible = stance > 0;
-    m.scale.setScalar(stance === 2 ? 1.4 : 1.12);
+    // Um die eigene Mitte wachsen, sonst rutscht die Hülle vom Arm weg
+    const s = stance === 2 ? 1.35 : 1.12;
+    m.scale.setScalar(s); m.position.copy(m.userData.center).multiplyScalar(1 - s);
     m.material.opacity = stance === 2 ? 0.75 : 0.28;
   });
 }
@@ -69,18 +79,19 @@ export function syncStageVisuals() {
   if (!player.model) return;
   const st = player.stage;
   player.model.weaponGroup.visible = st >= 2;
+  player.model.formArm?.(st >= 2);
   player.model.weaponGroup.scale.setScalar(st === 4 ? 1.08 : st === 3 ? 1.0 : 0.92);
   player.model.symbioseAura.material.opacity = st === 4 ? 0.65 : 0.0;
 
   // Was noch nicht freigeschaltet ist, erscheint gar nicht erst
   const show = (id, on) => { document.getElementById(id).style.display = on ? '' : 'none'; };
   ['mobRmbBtn', 'actRmb'].forEach(id => show(id, st >= 3)); // Konstrukt ab Prägung
-  ['mobArmBtn', 'armHint'].forEach(id => show(id, st >= 2)); // Arm-Fähigkeit ab Formung
+  ['mobArmBtn', 'armHint'].forEach(id => show(id, st >= 2 && !!armType())); // Arm-Fähigkeit ab Formung; ab gen 4 ist rechts die Waffe
   ['mobArm2Btn', 'arm2Hint'].forEach(id => show(id, st >= 2 && !!armType('leftArm'))); // zweiter Arm nur tätowiert
   // Beschriftung folgt den Tätowierungen
   const text = (ids, t) => ids.forEach(id => { document.getElementById(id).textContent = t; });
   text(['lblDash', 'mobDashLbl'], ROUTES[legsType()].leg[0]);
-  text(['lblArm', 'mobArmLbl'], ROUTES[armType()].arm[0]);
+  if (armType()) text(['lblArm', 'mobArmLbl'], ROUTES[armType()].arm[0]);
   if (armType('leftArm')) text(['lblArm2', 'mobArm2Lbl'], ROUTES[armType('leftArm')].arm[0]);
   ['mobSymBtn', 'actSym'].forEach(id => show(id, st >= 4));
   document.getElementById('lockRec').classList.add('hidden'); // lose Partikel kann man immer rufen
