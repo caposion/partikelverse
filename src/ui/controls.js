@@ -127,6 +127,7 @@ export function initControls() {
     if (e.code === 'Space' || e.code === 'ShiftLeft') { e.preventDefault(); doDash(); }
     if (e.code === 'KeyF' && !e.repeat) setBlock(true);
     if (e.code === 'KeyC') doArm();
+    if (e.code === 'KeyX') doArm('leftArm');
     if (e.code === 'KeyR') doRecycle();
     if (e.code === 'KeyE') doRmbConstruct();
     if (e.code === 'KeyV' && !e.repeat) symbiose();
@@ -170,11 +171,12 @@ export function initControls() {
   bindAimButton('mobRmbBtn', doRmbConstruct, false); // fliegt dorthin, wohin die Figur schaut
   bindAimButton('mobSymBtn', symbiose);
 
-  ['mobDashBtn', 'mobArmBtn', 'mobRecBtn', 'mobStance0', 'mobStance1', 'mobStance2'].forEach(id => {
+  ['mobDashBtn', 'mobArmBtn', 'mobArm2Btn', 'mobRecBtn', 'mobStance0', 'mobStance1', 'mobStance2'].forEach(id => {
     document.getElementById(id).addEventListener('pointerdown', e => {
       e.preventDefault(); e.stopPropagation();
       if (id === 'mobDashBtn') doDash();
       if (id === 'mobArmBtn') doArm();
+      if (id === 'mobArm2Btn') doArm('leftArm');
       if (id === 'mobRecBtn') doRecycle();
       if (id.startsWith('mobStance')) setStance(Number(id.slice(-1)));
     });
