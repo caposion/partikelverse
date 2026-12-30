@@ -1,6 +1,7 @@
 // Symbiose-Spezialangriff (ab Stufe 4): beide Partikelarten verschmelzen vor dem Körper zu einer Kugel
 import { state } from '../state.js';
-import { dynamicGroup } from '../world/arena3d.js';
+import { dynamicGroup, scene } from '../world/arena3d.js';
+import { FUSIONS, FUSION_BUILD } from '../data/constructForms.js';
 import { makeParticle } from '../world/particleForm.js';
 import { outside } from '../world/bounds.js';
 import { addEffect } from './effects.js';
@@ -11,6 +12,11 @@ export const SYM_COST = 40;
 const FUSE = 0.55, SPEED = 14, RANGE = 10, RADIUS = 4.2, COOLDOWN = 9;
 
 const shortName = t => t.name.split(' /')[0];
+const WAVE_SPEED = 11, WAVE_HALF = 3.2, NET_RANGE = 10, NET_TIME = 4;
+// Ab gen 5 hat jeder Archetyp seine eigene Fusion
+const own = () => (state.currentEval.raw.gen >= 5 ? state.currentEval.raw.archetype : null);
+const build = () => FUSION_BUILD[state.currentEval.tier] || FUSION_BUILD.mid;
+const fixed = en => en.type === 'dummy' || en.type === 'armorDummy';
 
 export function doSymbiose(api) {
   const { player, currentEval: ev } = state;
@@ -34,14 +40,18 @@ export function doSymbiose(api) {
 
   const dx = Math.sin(player.angle), dz = Math.cos(player.angle);
   state.fusion = { phase: 'fuse', t: 0, k: 0, bound, group, bits, core, halos, dx, dz, x: player.x + dx * 1.6, z: player.z + dz * 1.6, y: 1.35 + (player.h || 0), flown: 0, hit: new Set() };
-  spawnFct(`${shortName(ev.t1)} × ${shortName(ev.t2)}`.toUpperCase(), player.x, 3, player.z, ev.css2, 17);
+  const title = own() ? `${FUSIONS[own()].name}: ` : '';
+  spawnFct(`${title}${shortName(ev.t1)} × ${shortName(ev.t2)}`.toUpperCase(), player.x, 3, player.z, ev.css2, 17);
 }
 
 export function updateSymbiose(dt, api) {
+  updateNet(dt);
   const f = state.fusion;
   if (!f) return;
   const { player } = state;
   f.t += dt;
+  if (f.phase === 'wave') return roll(f, dt, api);
+  if (f.phase === 'after') return aftershocks(f, api);
   if (f.phase === 'fuse') {
     f.k = Math.min(1, f.t / FUSE);
     f.x = player.x + f.dx * 1.6; f.z = player.z + f.dz * 1.6; f.y = 1.35 + (player.h || 0);
@@ -64,6 +74,8 @@ export function updateSymbiose(dt, api) {
 
   if (f.phase === 'fuse') {
     if (f.k >= 1) {
+      if (own() === 'mind') return net(f, api);
+      if (own() === 'matter') return startWave(f);
       f.phase = 'fly'; f.t = 0; sfx.electric();
       player.swingAnim = 'slash'; player.swingMax = player.swing = 0.45; player.swingDir = 1; player.swingHeavy = true; player.swingId++;
     }
@@ -73,7 +85,7 @@ export function updateSymbiose(dt, api) {
   [...state.enemies].forEach(en => {
     if (f.hit.has(en) || Math.hypot(en.x - f.x, en.z - f.z) > en.r + 0.9) return;
     f.hit.add(en);
-    api.damage(en, 60 * player.mods.damageMult, 'normal', f.dx, f.dz, true);
+    api.damage(en, (own() ? 60 * build().dmg : 60) * player.mods.damageMult, 'normal', f.dx, f.dz, true);
   });
   const wall = api.cover(f.x, f.z, f.y);
   if (wall) api.hitCover(wall, 200);
@@ -94,15 +106,125 @@ const ELEMENT = {
   smoke: () => {}
 };
 
+// Ein Treffer der Fusion samt Wirkung beider Talente
+function strike(en, dmg, dx, dz, label, api) {
+  const { player, currentEval: ev } = state, mult = player.mods.damageMult;
+  api.damage(en, dmg * mult, 'normal', dx, dz, true, label);
+  [ev.t1.elem, ev.t2.elem].forEach(e => { if (en.hp > 0 && ELEMENT[e]) ELEMENT[e](en, api, mult); });
+}
+
+function ringFlash(x, y, z, color, radius, time) {
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(1, 0.12, 8, 40), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.95 }));
+  ring.rotation.x = Math.PI / 2; ring.position.set(x, y, z);
+  addEffect(ring, time, k => { const s = 0.3 + k * radius; ring.scale.set(s, s, 1); ring.material.opacity = 0.95 * (1 - k); }, false);
+}
+
+// Wirkungen auf dich und das Feld, dann die Partikel dort liegen lassen
+function finish(f, x, z, api) {
+  const { player, currentEval: ev } = state, elems = [ev.t1.elem, ev.t2.elem];
+  if (elems.includes('bio')) player.hp = Math.min(player.maxHp, player.hp + 25);
+  if (elems.includes('smoke')) api.smoke(x, z);
+  if (elems.includes('electric') || elems.includes('water')) state.puddles.forEach(pd => { if (Math.hypot(pd.x - x, pd.z - z) < RADIUS) api.puddle(pd); });
+  player.useX = x; player.useZ = z;
+  dynamicGroup.remove(f.group);
+  state.fusion = null;
+}
+
+// Geist: Sternennetz. Alle Gegner in Reichweite werden verbunden.
+function net(f, api) {
+  const { player, currentEval: ev } = state, b = build();
+  const targets = state.enemies.filter(en => Math.hypot(en.x - player.x, en.z - player.z) < NET_RANGE * b.area + en.r);
+  targets.forEach(en => strike(en, 160 * b.dmg, 0, 0, 'STERNENNETZ!', api));
+  targets.forEach(en => { if (state.enemies.includes(en)) { en.linkT = NET_TIME; ringFlash(en.x, 1.2, en.z, ev.accentHex, 1.6, 0.4); } });
+  api.burst(f.x, f.y, f.z, ev.colorHex, 24, 9, 0.6, 3);
+  state.shakeIntensity = Math.max(state.shakeIntensity, 0.7); sfx.down();
+  finish(f, player.x + f.dx * 3, player.z + f.dz * 3, api);
+}
+
+// Die Fäden zwischen den verbundenen Gegnern; jeder Bildschritt neu gezogen
+function updateNet(dt) {
+  const linked = state.enemies.filter(en => en.linkT > 0);
+  linked.forEach(en => { en.linkT -= dt; });
+  if (linked.length < 2) return;
+  const ev = state.currentEval;
+  linked.forEach((en, i) => {
+    const next = linked[(i + 1) % linked.length];
+    const thread = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(en.x, 1.4, en.z), new THREE.Vector3(next.x, 1.4, next.z)]),
+      new THREE.LineBasicMaterial({ color: i % 2 ? ev.accentHex : ev.colorHex }));
+    scene.add(thread); state.tetherLines.push(thread);
+  });
+}
+
+// Materie: Flutwand, quer zur Blickrichtung
+function startWave(f) {
+  const ev = state.currentEval, half = WAVE_HALF * build().area;
+  f.phase = 'wave'; f.t = 0; f.half = half; f.covers = new Set(); f.carry = new Set();
+  [f.core, ...f.halos].forEach(m => f.group.remove(m));
+  for (let i = -3; i <= 3; i++) {
+    const h = 1.7 - Math.abs(i) * 0.18;
+    const slab = new THREE.Mesh(new THREE.BoxGeometry(half / 3.3, h, 0.35), new THREE.MeshBasicMaterial({ color: i % 2 ? ev.accentHex : ev.colorHex, transparent: true, opacity: 0.6, depthWrite: false }));
+    slab.position.set(i * half / 3.5, h / 2 - 1.2, -Math.abs(i) * 0.12); slab.rotation.y = i * 0.07; f.group.add(slab);
+  }
+  state.shakeIntensity = Math.max(state.shakeIntensity, 0.6); sfx.water();
+}
+
+function roll(f, dt, api) {
+  const step = WAVE_SPEED * dt, b = build();
+  f.x += f.dx * step; f.z += f.dz * step; f.flown += step;
+  f.group.position.set(f.x, f.y, f.z);
+  f.bits.forEach((m, i) => {
+    const u = i / (f.bits.length - 1) * 2 - 1;
+    m.position.set(u * f.half, Math.sin(i * 1.7 + f.t * 14) * 0.55 - 0.3, 0.25 + Math.cos(i + f.t * 11) * 0.2);
+  });
+  [...state.enemies].forEach(en => {
+    const along = (en.x - f.x) * f.dx + (en.z - f.z) * f.dz, side = (en.x - f.x) * f.dz - (en.z - f.z) * f.dx;
+    if (Math.abs(side) > f.half + en.r || Math.abs(along) > 0.9 + en.r) return;
+    if (!f.hit.has(en)) { f.hit.add(en); strike(en, 200 * b.dmg, f.dx, f.dz, 'FLUTWAND!', api); f.carry.add(en); }
+  });
+  // Mitreißen: wer erfasst wurde, bleibt vor der Welle
+  f.carry.forEach(en => {
+    if (!state.enemies.includes(en) || fixed(en) || en.type === 'boss') return;
+    en.x += f.dx * step; en.z += f.dz * step;
+  });
+  state.covers.forEach(c => {
+    const along = (c.x - f.x) * f.dx + (c.z - f.z) * f.dz, side = (c.x - f.x) * f.dz - (c.z - f.z) * f.dx;
+    if (c.alive && !f.covers.has(c) && Math.abs(side) < f.half && Math.abs(along) < 0.8) { f.covers.add(c); api.hitCover(c, 200); }
+  });
+  if (f.flown >= RANGE || outside(f.x, f.z, 0.8)) finish(f, f.x, f.z, api);
+}
+
+// Entropie: nach dem Einschlag drei Nachexplosionen rund um den Treffpunkt
+function aftershocks(f, api) {
+  const ev = state.currentEval, b = build();
+  if (f.t < 0.3 * (f.n + 1)) return;
+  const a = Math.atan2(f.dx, f.dz) + f.n * Math.PI * 2 / 3, off = 2.2 * b.area;
+  const x = f.x + Math.sin(a) * off, z = f.z + Math.cos(a) * off, r = 3 * b.area;
+  [...state.enemies].forEach(en => {
+    const dx = en.x - x, dz = en.z - z, d = Math.hypot(dx, dz) || 1;
+    if (d <= r + en.r) api.damage(en, 20 * b.dmg * state.player.mods.damageMult, 'normal', dx / d, dz / d, true, 'KERNBRUCH!');
+  });
+  ringFlash(x, f.y - 0.4, z, f.n % 2 ? ev.accentHex : ev.colorHex, r, 0.4);
+  api.burst(x, 1, z, f.n % 2 ? ev.accentHex : ev.colorHex, 16, 9, 0.5, 3);
+  state.shakeIntensity = Math.max(state.shakeIntensity, 0.55); sfx.crack();
+  if (++f.n === 3) finish(f, f.x, f.z, api);
+}
+
 function explode(f, api) {
   const { player, currentEval: ev } = state;
-  const elems = [ev.t1.elem, ev.t2.elem], mult = player.mods.damageMult;
+  const elems = [ev.t1.elem, ev.t2.elem], broken = own() === 'entropy', b = build();
+  const radius = broken ? RADIUS * b.area : RADIUS;
   [...state.enemies].forEach(en => {
     const dx = en.x - f.x, dz = en.z - f.z, d = Math.hypot(dx, dz) || 1;
-    if (d > RADIUS + en.r) return;
-    api.damage(en, 140 * mult, 'normal', dx / d, dz / d, true, 'SYMBIOSE!');
-    elems.forEach(e => { if (en.hp > 0 && ELEMENT[e]) ELEMENT[e](en, api, mult); });
+    if (d > radius + en.r) return;
+    strike(en, broken ? 80 * b.dmg : 140, dx / d, dz / d, 'SYMBIOSE!', api);
   });
+  if (broken) {
+    // Erst die Nachexplosionen, dann endet die Fusion
+    [ev.colorHex, ev.accentHex].forEach((color, i) => { ringFlash(f.x, f.y - 0.5 + i * 0.6, f.z, color, radius, 0.45 + i * 0.12); api.burst(f.x, 1.2, f.z, color, 16, 8, 0.6, 3); });
+    state.shakeIntensity = Math.max(state.shakeIntensity, 0.8); state.hitstopTimer = 0.08; sfx.down();
+    f.group.visible = false; f.phase = 'after'; f.t = 0; f.n = 0;
+    return;
+  }
   if (elems.includes('bio')) player.hp = Math.min(player.maxHp, player.hp + 25);
   if (elems.includes('smoke')) api.smoke(f.x, f.z);
   if (elems.includes('electric') || elems.includes('water')) state.puddles.forEach(pd => { if (Math.hypot(pd.x - f.x, pd.z - f.z) < RADIUS) api.puddle(pd); });

@@ -12,6 +12,7 @@ import { openRest } from '../ui/rest.js';
 import { weaknessOf, weakMult, isWeakTarget, addBadge, updateBadge, STANCE_NAMES, STANCE_CSS } from './weakness.js';
 import { updateFormations, FORM_TIME } from '../world/swarm.js';
 import { doSymbiose, updateSymbiose, SYM_COST } from './symbiose.js';
+import { launch, updateConstruct, relayHit, isBuilt } from './constructs.js';
 import { updateMotes, recallMotes, flingMotes } from './motes.js';
 import { MAX_WAVES, state, poolCap } from '../state.js';
 import { scene, camera, dynamicGroup, playerGroup, aimGroup, aimArrow, aimLine, clearGroup, setGate } from '../world/arena3d.js';
@@ -370,6 +371,7 @@ export function spawnWave(w) {
 const ENVIRONMENT = ['LEITFÄHIG!', 'ÜBERLADUNG!', 'BRAND!', 'EXPLOSION!', 'FUNKEN!'];
 let ignoreWeak = false; // Symbiose wirkt gegen alles
 
+let sharing = false;
 export function damageEnemy(en, dmg, kind = 'normal', kbX = 0, kbZ = 0, isBonus = false, bonusLabel = '') {
   if (en.hp <= 0) return;
   const { player } = state;
@@ -404,6 +406,12 @@ export function damageEnemy(en, dmg, kind = 'normal', kbX = 0, kbZ = 0, isBonus 
 
   en.hp -= finalDmg;
   en.hurtFlash = 0.12;
+  // Sternennetz: verbundene Gegner nehmen den Schaden gemeinsam
+  if (en.linkT > 0 && !sharing) {
+    sharing = true;
+    state.enemies.filter(o => o !== en && o.linkT > 0).forEach(o => damageEnemy(o, finalDmg * 0.3, 'normal', 0, 0, false, 'NETZ'));
+    sharing = false;
+  }
   hitReaction(en, finalDmg, kbX, kbZ);
   if (en.type !== 'dummy' && en.type !== 'armorDummy') {
     en.kx = kbX * 2.6; en.kz = kbZ * 2.6;
@@ -907,6 +915,8 @@ export function doLmbAttack(heavy = false) {
   onSwing(wegeApi(), { hits: hitEnemies.filter(en => state.enemies.includes(en)), heavy, finisher, dmg: baseDmg });
   };
 
+  relayHit(inArea, baseDmg, constructApi());
+
   // Verbrauchte Partikel fliegen bis zum Ende des Angriffs und bleiben dort liegen
   if (paid) {
     const at = (l, off = 0) => [ox + Math.sin(aim + off) * l, oz + Math.cos(aim + off) * l];
@@ -1090,7 +1100,8 @@ export function doRmbConstruct() {
   const before = new Set(state.constructs);
   const dirX = Math.sin(player.angle), dirZ = Math.cos(player.angle);
 
-  if (currentEval.rmbKind === 'prism') {
+  if (isBuilt()) launch(bound);
+  else if (currentEval.rmbKind === 'prism') {
     const myPrisms = state.constructs.filter(c => c.kind === 'prism' && !c.returning);
     if (myPrisms.length >= 3) { myPrisms[0].returning = true; myPrisms[0].stuck = false; }
     const m = new THREE.Mesh(new THREE.OctahedronGeometry(0.45, 0), new THREE.MeshBasicMaterial({ color: currentEval.colorHex }));
@@ -1157,6 +1168,26 @@ function faceMovement(player, mx, mz, dt) {
 const onRing = c => state.enemies.filter(en => Math.hypot(en.x - c.x, en.z - c.z) < 1.25 + en.r);
 
 export function symbiose() { doSymbiose(symApi()); }
+
+function constructApi() {
+  return {
+    damage: (en, dmg, kind, kx, kz, bonus, label) => { if (state.enemies.includes(en)) damageEnemy(en, dmg, kind, kx, kz, bonus, label); },
+    stun: (en, t) => { if (state.enemies.includes(en) && en.ai) stun(en, t); },
+    burst: (...args) => spawnBurst(...args), arc: (...args) => spawnArcLine(...args), stream: (...args) => spawnReturn(...args),
+    smoke: (x, z, r, t) => smokeWall(x, z, r, t),
+    cover: (x, z, y) => pointInCover(x, z, 0.2, y),
+    hitCover: (cv, dmg) => damageCover(cv, dmg, state.currentEval.t1.elem === 'frost'),
+    hazards: (c, power) => {
+      c.touched = c.touched || new Set();
+      state.hazards.forEach(h => {
+        if (!c.touched.has(h) && Math.hypot(h.x - c.x, h.z - c.z) < h.r + 0.4) { c.touched.add(h); touchHazard(h, attackElem(), power, hazardApi()); }
+      });
+      state.puddles.forEach(pd => { if (state.currentEval.t1.elem === 'frost' && Math.hypot(c.x - pd.x, c.z - pd.z) < pd.r) triggerPuddleInteraction(pd, 'frost'); });
+    },
+    transformer: tf => triggerTransformer(tf, true),
+    returned: () => onConstructReturn(wegeApi())
+  };
+}
 
 function symApi() {
   return {
@@ -1417,6 +1448,7 @@ export function updateCombatStep(dt) {
       continue;
     }
     c.formT = 0; c.life -= dt;
+    if (c.v2) { updateConstruct(c, dt, constructApi()); continue; }
     if (c.kind === 'prism') c.mesh.rotation.y += dt * 3;
     if (c.kind === 'cluster') c.mesh.rotation.z += dt * 6;
     if (c.returning) {

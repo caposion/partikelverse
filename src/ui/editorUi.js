@@ -52,7 +52,7 @@ function createBlankDraft() {
     t2: 'metall',
     mastery: MASTERIES[0],
     density: 55,
-    gen: 4,
+    gen: 5,
     seed: newSeed(),
     mass: 52,
     age: 29,

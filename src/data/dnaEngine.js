@@ -1,4 +1,5 @@
 import { weaponTitle, detailOf, BUILDS } from './armForms.js';
+import { constructOf, constructName, BUILD, FUSIONS } from './constructForms.js';
 import { STRIKE, HELPER } from '../combat/strikeMarks.js';
 import { moveFor } from './moves.js';
 import { getTalent, QUIRKS, makeDefaultZones } from './universeData.js';
@@ -155,6 +156,10 @@ export function evaluateChar(ch) {
     : has('ring') ? 'Torso-Schockwellen-Ringe'
     : `${form ? form.label : t1[tier]}-Fokus`;
 
+  if (ch.gen >= 5) {
+    insights.push({ type: 'ok', text: `Konstrukt (ab Stufe 3): ${constructName(ch, tier)}, ${BUILD[tier].name}. ${constructOf(ch).desc.replace(/^./, x => x.toUpperCase())}. Material: ${t1.name.split(' /')[0]}, Nachwirkung beim Zurückholen: ${t2.name.split(' /')[0]}.` });
+    insights.push({ type: 'ok', text: `Fusion (ab Stufe 4): ${FUSIONS[ch.archetype].name}. ${FUSIONS[ch.archetype].desc}.` });
+  }
   if (ch.gen >= 4) {
     insights.push({ type: 'ok', text: `Waffe: ${weaponTitle(ch)} (${BUILDS[tier].name}, mit ${detailOf(ch).name}). Sie wächst aus dem rechten Arm.` });
     if (!(zones.rightArm && zones.rightArm.m !== 'none')) insights.push({ type: 'ok', text: `Schlagarm: ${STRIKE.none[1]}` });
@@ -174,10 +179,10 @@ export function evaluateChar(ch) {
     hp, poolMax, regen, speed,
     has, hasForced, insights, legRoute, armRoute,
     runMarks: zonesToRunMarks(zones, ch.gen),
-    weaponKind, rmbKind,
+    weaponKind, rmbKind, construct: ch.gen >= 5 ? constructOf(ch) : null,
     lmbName: ch.lmbName || (ch.gen >= 4 ? weaponTitle(ch) : WEAPON_NAMES[weaponKind]),
-    rmbName: ch.rmbName || (rmbKind === 'prism' ? 'Prismen-Relais' : rmbKind === 'anchor' ? 'Gezeiten-Anker' : rmbKind === 'cluster' ? 'Metall-Cluster' : rmbKind === 'fan' ? 'Splitterfächer' : 'Splitter-Dolch'),
-    recName: ch.recName || (rmbKind === 'cluster' ? 'Kipp-Punkt' : 'Recycling'),
+    rmbName: (ch.gen >= 5 ? constructName(ch, tier) : null) || ch.rmbName || (rmbKind === 'prism' ? 'Prismen-Relais' : rmbKind === 'anchor' ? 'Gezeiten-Anker' : rmbKind === 'cluster' ? 'Metall-Cluster' : rmbKind === 'fan' ? 'Splitterfächer' : 'Splitter-Dolch'),
+    recName: ch.recName || (rmbKind === 'cluster' && !(ch.gen >= 5) ? 'Kipp-Punkt' : 'Recycling'),
     bars: {
       kern: Math.min(95, Math.max(10, effectiveDensity + (has('wabe') ? 10 : 0) - (has('spiral') ? 10 : 0))),
       cap: Math.min(95, Math.max(10, Math.round(effectiveDensity * 0.7 + (ch.archetype === 'matter' ? 20 : 0)))),
