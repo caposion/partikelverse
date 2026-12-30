@@ -60,6 +60,7 @@ export const state = {
     parryWindow: 0, animTime: 0,
     poolDelay: 0, streamT: 0, useX: 0, useZ: 0, blocking: false, blockAge: 0, stunTimer: 0, combo: 0, comboTimer: 0, swingId: 0, swing: 0,
     runMarks: { arms: 'none', chest: 'none', legs: 'none' },
+    ink: {}, // Tätowierungen: legs, rightArm, leftArm, chest
     mods: {
       rangeMult: 1, blockMult: 1, costMult: 1, damageMult: 1,
       parryBonus: 18, dashCdMult: 1, kbMult: 1, ventMult: 1,
