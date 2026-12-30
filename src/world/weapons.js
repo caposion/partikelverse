@@ -19,9 +19,9 @@ function rod(r1, r2, len, z = 0) {
   return g;
 }
 
-export function buildWeapon(kind, color) {
-  const glow = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.95 });
-  const steel = toon({ color: 0xcfd6df }), dark = toon({ color: 0x2b2730 });
+export function buildWeapon(kind, color, material = null) {
+  const glow = material || new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.95 });
+  const steel = material || toon({ color: 0xcfd6df }), dark = toon({ color: 0x2b2730 });
   let main;
   const add = (geo, mat, x = 0, y = 0, z = 0, ink = 0.03) => {
     const m = new THREE.Mesh(geo, mat);
