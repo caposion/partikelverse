@@ -246,11 +246,37 @@ export function buildHeroMesh(evalDef) {
 
   // --- Male (Prägungen) auf der Haut ----------------------------------
   const glowMat = new THREE.MeshBasicMaterial({ color: primary }), accentMat = new THREE.MeshBasicMaterial({ color: accent });
-  const marks = [onBone('Spine02', [0, 0, 0]), onBone('LeftForeArm', [0, 0, 0]), onBone('LeftLeg', [0, 0, 0]), onBone('RightLeg', [0, 0, 0])];
-  function applyMarkVisuals(obj) {
+  const marks = [onBone('Spine02', [0, 0, 0]), onBone('LeftForeArm', [0, 0, 0]), onBone('LeftLeg', [0, 0, 0]), onBone('RightLeg', [0, 0, 0]), onBone('RightForeArm', [0, 0, 0])];
+  // Tätowierte Zeichen: Form verrät das Zeichen (Spirale schräg, Impuls als Raute, Waben sechseckig, Leit als Linie)
+  function drawInk(grp, from, to, mark, radius) {
+    const a0 = skel.pos(from), b0 = skel.pos(to), d = [b0[0] - a0[0], b0[1] - a0[1], b0[2] - a0[2]];
+    const turn = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), new THREE.Vector3(...d).normalize());
+    const at = t => [a0[0] + d[0] * t, a0[1] + d[1] * t, a0[2] + d[2] * t];
+    if (mark === 'leit') {
+      const line = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.018, Math.hypot(...d) * 0.7), glowMat);
+      const c = at(0.5); line.position.set(c[0], c[1], c[2] + radius); line.quaternion.copy(turn); grp.add(line);
+      return;
+    }
+    const seg = mark === 'waben' ? 6 : mark === 'impuls' ? 4 : 24;
+    [0.3, 0.5, 0.7].forEach(t => {
+      const r = new THREE.Mesh(new THREE.TorusGeometry(radius * (1.15 - t * 0.3), 0.009, 6, seg), glowMat);
+      r.position.set(...at(t)); r.quaternion.copy(turn);
+      if (mark === 'spiral') r.rotateX(0.55);
+      grp.add(r);
+    });
+  }
+  function applyMarkVisuals(obj, ink = {}) {
     marks.forEach(clearGroup);
     if (!obj) return;
-    const [onChest, onArm, onLegL, onLegR] = marks;
+    const [onChest, onArm, onLegL, onLegR, onArmR] = marks;
+    if (ink.chest === 'ring') {
+      const c = new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.012, 8, 36), accentMat);
+      c.position.set(0, 1.31, 0.115 * a.chest); onChest.add(c);
+    }
+    if (ink.legs) { drawInk(onLegL, 'LeftLeg', 'LeftFoot', ink.legs, 0.07 * a.legs); drawInk(onLegR, 'RightLeg', 'RightFoot', ink.legs, 0.07 * a.legs); }
+    // Die Knochen heißen gespiegelt: 'Left…' ist der rechte Arm der Figur (Waffenhand)
+    if (ink.rightArm) drawInk(onArm, 'LeftForeArm', 'LeftHand', ink.rightArm, 0.05 * a.arms);
+    if (ink.leftArm) drawInk(onArmR, 'RightForeArm', 'RightHand', ink.leftArm, 0.05 * a.arms);
     if (obj.chest === 'ring' || obj.chest === 'wabe') {
       const c = new THREE.Mesh(new THREE.TorusGeometry(0.07, 0.011, 8, obj.chest === 'wabe' ? 6 : 36), glowMat);
       c.position.set(0, 1.31, 0.115 * a.chest); onChest.add(c);
