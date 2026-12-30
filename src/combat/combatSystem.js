@@ -16,6 +16,7 @@ import { showStageBanner, showToast } from '../ui/hud.js';
 import { buildCharacterMesh } from '../world/characterMesh.js';
 import { sfx, spawnFct, flashActionEl, showEndScreen } from '../ui/hud.js';
 import { note } from './memory.js';
+import { resetSenses, updateSenses, blockHit, afterHit, afterBlock, surviveDeath, onParried, onDodged, onHeavy, onKill, enemyTime } from './senses.js';
 import { resetWege, updateWege, onParry, onSwing, onConstructReturn, wegeRange } from './wege.js';
 import { groundY, applyHeight, coverTop } from '../world/terrain.js';
 import { ROUTES, legsType, armType, legRoute, armRoute, updateRouting, resetRouting, inSmoke, smokeWall } from './routing.js';
@@ -97,6 +98,7 @@ export function spawnSteamCloud(x, z, radius = 2.8) {
 
 export function resetDynamicEntities() {
   resetWege();
+  resetSenses();
   clearGroup(dynamicGroup);
   state.projectiles = []; state.constructs = []; state.clouds = []; state.fusion = null; state.player.symCd = 0;
   state.particles = []; state.enemies = []; state.decals = []; state.arcLines = []; state.motes = [];
@@ -393,6 +395,7 @@ export function damageEnemy(en, dmg, kind = 'normal', kbX = 0, kbZ = 0, isBonus 
 
   if (en.hp <= 0) {
     player.stats.kills++;
+    onKill(en);
     if (state.story) state.story.res += killValue(en, state.story.area);
     addResonanz(28, () => openPragungModal(true, null), spawnBurst);
     spawnBurst(en.x, 1.2, en.z, en.isEcho ? 0xc084fc : 0xf97316, 16, 6.8, 0.5, 3);
@@ -629,6 +632,7 @@ export function damagePlayer(dmg, skipParry = false, source = null, unblockable 
       note('dodge');
       player.pool = Math.min(poolCap(), player.pool + 10);
       spawnFct('AUSGEWICHEN!', player.x, 2.8, player.z, '#7df3ff', 16);
+      onDodged(source);
     }
     return 'dodge';
   }
@@ -647,8 +651,10 @@ export function damagePlayer(dmg, skipParry = false, source = null, unblockable 
     spawnBurst(player.x, 1.2, player.z, 0x38bdf8, 16, 7.5, 0.42, 2.5);
     if (source && source.ai) { stun(source, 1.6); source.openT = 4; }
     onParry();
+    onParried(routeApi());
     return 'parry';
   }
+  if (blockHit()) return 'hit';
   let mult = (player.postDashVuln > 0 ? 1.2 : 1.0) * (player.mods.hitTaken || 1);
   note('hurt');
   if (!unblockable && player.blocking && front) {
@@ -656,6 +662,7 @@ export function damagePlayer(dmg, skipParry = false, source = null, unblockable 
     player.pool -= dmg * 1.1 * player.mods.blockCost * player.mods.costMult; player.poolDelay = 0.9;
     player.useX = player.x + Math.sin(player.angle) * 2; player.useZ = player.z + Math.cos(player.angle) * 2;
     sfx.metal();
+    afterBlock();
     if (player.pool <= 0) {
       player.pool = 0; player.blocking = false; player.stunTimer = 0.9; mult = 0.7;
       spawnFct('DECKUNG GEBROCHEN!', player.x, 2.9, player.z, '#fbbf24', 16);
@@ -665,7 +672,8 @@ export function damagePlayer(dmg, skipParry = false, source = null, unblockable 
   state.shakeIntensity = Math.max(state.shakeIntensity, 0.35);
   sfx.hurt();
   spawnFct(`-${Math.round(dmg * mult)}`, player.x, 2.5, player.z, '#f87171', 15);
-  if (player.hp <= 0) {
+  afterHit(source, routeApi());
+  if (player.hp <= 0 && !surviveDeath()) {
     if (state.gameMode === 'train') {
       player.hp = player.maxHp;
       spawnFct('AUTO-HEILUNG', player.x, 2.7, player.z, '#34d399', 14);
@@ -705,9 +713,9 @@ export function doLmbAttack(heavy = false) {
 
   const stageDmgMult = player.stage === 1 ? 0.78 : player.stage === 2 ? 1.0 : player.stage === 3 ? 1.15 : 1.30;
   const stageRangeMult = player.stage === 1 ? 0.80 : player.stage === 4 ? 1.15 : 1.0;
-  const baseRange = st.range * stageRangeMult * player.mods.rangeMult * (heavy ? 1.15 : 1) * wegeRange();
-  const baseDmg = (weakFallback ? 9 : st.dmg) * stageDmgMult * player.mods.damageMult * (heavy ? player.mods.heavyMult : finisher ? player.mods.finisherMult : 1);
-  if (heavy) { state.shakeIntensity = Math.max(state.shakeIntensity, 0.4); spawnFct('WUCHT!', player.x, 2.7, player.z, '#ffb347', 15); }
+  const baseRange = st.range * stageRangeMult * player.mods.rangeMult * (heavy ? 1.15 : 1) * wegeRange() * (currentEval.form?.range || 1);
+  const baseDmg = (currentEval.form?.dmg || 1) * (weakFallback ? 9 : st.dmg) * stageDmgMult * player.mods.damageMult * (heavy ? player.mods.heavyMult : finisher ? player.mods.finisherMult : 1);
+  if (heavy) { state.shakeIntensity = Math.max(state.shakeIntensity, 0.4); spawnFct('WUCHT!', player.x, 2.7, player.z, '#ffb347', 15); onHeavy(); }
   // Im Kern schlägt nur die Waffe: kein Element, keine Elementreaktion der Welt
   const elem = pure ? 'physical' : currentEval.t1.elem;
   // Komprimiert: schwerer Schlag wird zum durchdringenden Strahl bis zur ersten Deckung
@@ -744,7 +752,7 @@ export function doLmbAttack(heavy = false) {
     dynamicGroup.add(ring); setTimeout(() => dynamicGroup.remove(ring), 170);
   }
 
-  const hitCos = hasRing ? -1 : st.arc + (tier === 'low' ? -0.3 : tier === 'high' ? 0.1 : 0);
+  const hitCos = hasRing ? -1 : st.arc + (tier === 'low' ? -0.3 : tier === 'high' ? 0.1 : 0) + (currentEval.form?.arc || 0);
   const hitEnemies = [];
   [...state.enemies].forEach(en => {
     const dx = en.x - player.x, dz = en.z - player.z, d = Math.hypot(dx, dz);
@@ -765,7 +773,7 @@ export function doLmbAttack(heavy = false) {
       }
       hitEnemies.push(en);
       const dmgKind = pure ? 'normal' : (elem === 'frost' || frostPath) ? 'frost' : elem;
-      const kb = (elem === 'water' || player.runMarks.arms === 'riss' ? 6.5 : pure ? 4.5 : 3.0) * player.mods.kbMult;
+      const kb = (elem === 'water' || player.runMarks.arms === 'riss' ? 6.5 : pure ? 4.5 : 3.0) * player.mods.kbMult * (currentEval.form && currentEval.raw.archetype === 'matter' ? 1.35 : 1);
       if (en.dome && heavy && ++en.domeHits >= 3) breakDome(en);
       const res = resolveHit(en, heavy);
       if ((player.h || 0) - (en.h || 0) > 0.8 && !res.blocked) { res.mult *= 1.35; res.label = res.label || 'VON OBEN!'; }
@@ -806,6 +814,14 @@ export function doLmbAttack(heavy = false) {
         spawnArcLine(src.x, 1.2, src.z, other.x, 1.2, other.z, currentEval.colorHex, 0.2);
         damageEnemy(other, baseDmg * 0.55, 'electric', 0, 0, false);
       }
+    });
+  }
+
+  // Archetyp prägt die Form
+  if (currentEval.form && !pure && hitEnemies.length && (heavy || finisher)) {
+    if (currentEval.raw.archetype === 'mind') hitEnemies.forEach(en => { en.lagTimer = Math.max(en.lagTimer || 0, 0.35); });
+    if (currentEval.raw.archetype === 'entropy') [...state.enemies].forEach(en => {
+      if (!hitEnemies.includes(en) && hitEnemies.some(o => Math.hypot(o.x - en.x, o.z - en.z) < 2.4)) damageEnemy(en, baseDmg * 0.2, 'normal', 0, 0, true, 'SPLITTER');
     });
   }
 
@@ -988,7 +1004,8 @@ function routeApi() {
     burst: (...args) => spawnBurst(...args),
     damage: (en, dmg, kind, kx, kz, label) => damageEnemy(en, dmg, kind, kx, kz, !!label, label),
     stun: (en, t) => { if (state.enemies.includes(en) && en.ai) stun(en, t); },
-    shockPuddle: pd => triggerPuddleInteraction(pd, 'electric')
+    shockPuddle: pd => triggerPuddleInteraction(pd, 'electric'),
+    element: (en, dmg) => elementStatus(en, dmg, true, false)
   };
 }
 
@@ -1205,6 +1222,7 @@ export function updateCombatStep(dt) {
   });
 
   updateWege(dt, wegeApi());
+  updateSenses(dt, routeApi());
 
   // Constructs & Faden-Spannung
   state.tetherLines.forEach(l => { scene.remove(l); l.geometry.dispose(); });
@@ -1357,7 +1375,7 @@ export function updateCombatStep(dt) {
     let slowMult = 1.0;
     state.puddles.forEach(p => { if (p.frozenTimer > 0 && Math.hypot(en.x - p.x, en.z - p.z) < p.r) { slowMult = 0.45; en.chillT = Math.max(en.chillT || 0, 0.3); } });
     if (en.chillT > 0) { en.chillT -= dt; slowMult = Math.min(slowMult, 0.55); }
-    updateEnemyAI(en, dt, slowMult, {
+    updateEnemyAI(en, dt * enemyTime(en), slowMult, {
       burst: spawnBurst,
       hitCover: (cov, dmg) => damageCover(cov, dmg),
       hit: (dmg, src, unblockable) => damagePlayer(dmg * enemyPower(src), false, src, unblockable),
