@@ -16,6 +16,9 @@ export const ROUTES = {
   water:     { leg: ['GLEITEN', 'Flug knapp über dem Boden, lenkbar und über Deckungen hinweg', 10, 14, 1.4], arm: ['PEITSCHE', 'Strömungs-Peitsche: zieht Gegner heran', 12, 18] },
   gas:       { leg: ['SCHWEBE', 'Hoch in die Luft und kurz schweben, unten bleibt eine Sichtwand', 9, 14, 0.8], arm: ['NEBEL', 'Rückstoß nach hinten, hinterlässt eine Sichtwand', 12, 16] },
   structure: { leg: ['SPRUNG', 'Tritt-Plattform: Sprung mit Aufschlag, landet auch auf Containern', 12, 24, 1.2], arm: ['KLAUE', 'Kletter-Klauen am Container, sonst Schild-Stoß', 14, 24] },
+  riss:      { leg: ['DÜSENSPRUNG', 'Kurzer, harter Satz, der beim Absprung alles wegstößt', 12, 18, 0.9], arm: ['DÜSENSTOSS', 'Strahl geradeaus durch alle Gegner in der Linie', 12, 18] },
+  licht:     { leg: ['ZICKZACK', 'Sprint im Zickzack, trifft alles auf dem Weg', 14, 20, 1.1], arm: ['KETTE', 'Fäden springen von Gegner zu Gegner', 16, 22] },
+  ringer:    { leg: ['RINGSPRUNG', 'Sprung, dessen Landung eine große Ringwelle wirft', 14, 24, 1.5], arm: ['WURFRING', 'Ring fliegt hinaus und kehrt zurück, trifft zweimal', 14, 20] },
   thread:    { leg: ['FADEN', 'Faden zur nächsten Wand oder Deckung und heranziehen, Prismen in Laufrichtung zuerst', 9, 14, 0.7], arm: ['ZUG', 'Faden-Zug: reißt den nächsten Gegner heran und lähmt ihn', 14, 20] }
 };
 
@@ -76,11 +79,21 @@ function climbOnto(c) {
   spawnFct('OBEN!', p.x, 2.8, p.z, '#d8dde6', 15);
 }
 
+// Dasselbe Zeichen, anderes Element: der Treffer trägt die Elementwirkung deines Partikels
+const KIND = { fire: 'fire', electric: 'electric', water: 'water', frost: 'frost', bio: 'bio', mind: 'mind' };
+function hitWith(api, en, dmg, kx, kz, label) {
+  api.damage(en, dmg, KIND[state.currentEval.t1.elem] || 'normal', kx, kz, label);
+  if (state.enemies.includes(en)) api.element?.(en, dmg);
+}
+
 // ---------- Tätowierungen: welche Fähigkeit ein Zeichen für diesen Charakter bedeutet ----------
 // Zeichen mit zwei Fähigkeiten: das (erste) Element entscheidet.
 export function inkType(mark, elem) {
   if (mark === 'spiral') return ['water', 'metal', 'bio', 'frost'].includes(elem) ? 'water' : 'gas';
   if (mark === 'impuls') return ['electric', 'mind', 'acoustic', 'metal', 'crystal'].includes(elem) ? 'electric' : 'fire';
+  if (mark === 'riss') return 'riss';
+  if (mark === 'lichtenberg') return 'licht';
+  if (mark === 'ring') return 'ringer';
   if (mark === 'leit') return 'thread';
   if (mark === 'waben') return 'structure';
   return null;
@@ -127,6 +140,14 @@ export function legRoute(type, mx, mz, api) {
     // Senkrecht hoch und kurz in der Luft stehen; unten bleibt eine Nebelwand zurück
     sfx.smoke(); sfx.hover(); smokeWall(p.x, p.z); ring(p.x, p.z, 1.6, state.currentEval.colorHex);
     p.glideKind = 'hover'; p.glideT = p.glideMax = 1.5; p.dashTimer = 0; p.perch = null;
+  } else if (type === 'riss') {
+    sfx.crack(); ring(p.x, p.z, 2.6, state.currentEval.colorHex);
+    around(p.x, p.z, 2.6, (en, nx, nz) => hitWith(api, en, 14 * p.mods.damageMult, nx * 12, nz * 12, 'DÜSE!'));
+    dash(34, 0.16);
+  } else if (type === 'licht') {
+    sfx.electric(); dash(24, 0.36); state.trails.push({ t: 0.36, kind: 'zig', hit: new Set(), mx, mz, side: 1, next: 0 });
+  } else if (type === 'ringer') {
+    sfx.crack(); dash(11, 0.55); p.leapT = p.leapMax = 0.55; p.slam = 2;
   } else if (type === 'structure') {
     sfx.crack(); dash(14, 0.45); p.leapT = p.leapMax = 0.45; p.slam = 1;
   } else {
@@ -210,6 +231,35 @@ export function armRoute(type, api) {
       if (target.type !== 'dummy' && target.type !== 'armorDummy') { target.kx = -(target.x - p.x) / d * pull; target.kz = -(target.z - p.z) / d * pull; }
       api.stun(target, type === 'thread' ? 1.1 : 0.6);
     }
+  } else if (type === 'riss') {
+    sfx.crack();
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.2, 8), flat(state.currentEval.colorHex, 0.85));
+    beam.position.set(p.x + fx_ * 4, 1.2 + (p.h || 0), p.z + fz * 4); beam.rotation.y = p.angle; addEffect(beam, 0.2);
+    [...state.enemies].forEach(en => {
+      const dx = en.x - p.x, dz = en.z - p.z, along = dx * fx_ + dz * fz;
+      if (along > 0 && along < 8 + en.r && Math.abs(dx * fz - dz * fx_) < en.r + 0.7) hitWith(api, en, 18 * power, fx_ * 9, fz * 9, 'DÜSE!');
+    });
+    recoil(8);
+  } else if (type === 'licht') {
+    sfx.electric();
+    let from = p, left = 4;
+    const done = [];
+    while (left--) {
+      const t = state.enemies.filter(en => !done.includes(en) && Math.hypot(en.x - from.x, en.z - from.z) < (done.length ? 6 : 8))
+        .sort((a, b) => Math.hypot(a.x - from.x, a.z - from.z) - Math.hypot(b.x - from.x, b.z - from.z))[0];
+      if (!t) break;
+      done.push(t);
+      const len = Math.hypot(t.x - from.x, t.z - from.z);
+      const line = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.09, Math.max(0.1, len)), flat(state.currentEval.colorHex, 0.95));
+      line.position.set((from.x + t.x) / 2, 1.2, (from.z + t.z) / 2); line.rotation.y = Math.atan2(t.x - from.x, t.z - from.z); addEffect(line, 0.22);
+      from = { x: t.x, z: t.z };
+      hitWith(api, t, 11 * power, 0, 0, 'KETTE!');
+    }
+  } else if (type === 'ringer') {
+    sfx.metal();
+    const mesh = new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.11, 8, 22), flat(state.currentEval.colorHex, 0.95));
+    mesh.rotation.x = Math.PI / 2; dynamicGroup.add(mesh);
+    state.trails.push({ t: 0.9, kind: 'disc', mesh, hit: new Set(), back: false, x: p.x, z: p.z, fx: fx_, fz });
   } else if (type === 'gas') {
     sfx.smoke(); smokeWall(p.x + fx_ * 1.5, p.z + fz * 1.5, 2.8, 3.2); recoil(24);
   } else {
@@ -268,6 +318,24 @@ export function updateRouting(dt, api) {
       around(p.x, p.z, 1.3, en => { if (!t.hit.has(en)) { t.hit.add(en); api.damage(en, 18 * p.mods.damageMult, 'electric', 0, 0, 'DURCHSCHLAG'); } });
       state.puddles.forEach(pd => { if (Math.hypot(p.x - pd.x, p.z - pd.z) < pd.r) api.shockPuddle(pd); });
       if (t.t <= 0) state.trails.splice(i, 1);
+    } else if (t.kind === 'zig') {
+      t.next -= dt;
+      if (t.next <= 0) {
+        t.next = 0.09; t.side *= -1;
+        p.dashVx = (t.mx - t.mz * t.side * 0.9) * 24; p.dashVz = (t.mz + t.mx * t.side * 0.9) * 24;
+        api.burst?.(p.x, 0.6, p.z, state.currentEval.colorHex, 4, 4, 0.25, 0.5);
+      }
+      around(p.x, p.z, 1.3, en => { if (!t.hit.has(en)) { t.hit.add(en); hitWith(api, en, 14 * p.mods.damageMult, 0, 0, 'ZICKZACK'); } });
+      if (t.t <= 0) state.trails.splice(i, 1);
+    } else if (t.kind === 'disc') {
+      const k = 1 - Math.max(0, t.t) / 0.9, out = Math.sin(Math.PI * k) * 8;
+      if (k > 0.5 && !t.back) { t.back = true; t.hit.clear(); }
+      // Hinweg ab dem Wurfpunkt, Rückweg zu dir
+      const bx = t.back ? p.x : t.x, bz = t.back ? p.z : t.z;
+      const x = bx + t.fx * out, z = bz + t.fz * out;
+      t.mesh.position.set(x, 1.1 + (p.h || 0), z); t.mesh.rotation.z += dt * 18;
+      around(x, z, 0.9, en => { if (!t.hit.has(en)) { t.hit.add(en); hitWith(api, en, 10 * p.mods.damageMult, 0, 0, 'RING!'); } });
+      if (t.t <= 0) { dynamicGroup.remove(t.mesh); state.trails.splice(i, 1); }
     } else {
       // Feuerspur: brennende Flecken, die 2 Sekunden Schaden machen
       t.next -= dt;
@@ -288,14 +356,15 @@ export function updateRouting(dt, api) {
   // Sprungbogen
   if (p.leapT > 0) {
     p.leapT -= dt;
-    if (p.leapT <= 0 && legsType() === 'structure') {
+    if (p.leapT <= 0 && ['structure', 'ringer'].includes(legsType())) {
       const under = state.covers.find(c => c.alive && Math.abs(p.x - c.x) < c.w / 2 && Math.abs(p.z - c.z) < c.d / 2);
       if (under) climbOnto(under);
     }
     playerGroup.position.y = (p.h || 0) + Math.sin(Math.PI * (1 - Math.max(0, p.leapT) / p.leapMax)) * 2.6;
     if (p.leapT <= 0 && p.slam) {
-      p.slam = 0; sfx.crack(); ring(p.x, p.z, 3, 0xd8dde6); state.shakeIntensity = Math.max(state.shakeIntensity, 0.6);
-      around(p.x, p.z, 3, (en, nx, nz) => api.damage(en, 20 * p.mods.damageMult, 'normal', nx * 9, nz * 9, 'AUFSCHLAG'));
+      const big = p.slam === 2, r = big ? 5 : 3;
+      p.slam = 0; sfx.crack(); ring(p.x, p.z, r, big ? state.currentEval.colorHex : 0xd8dde6); state.shakeIntensity = Math.max(state.shakeIntensity, 0.6);
+      around(p.x, p.z, r, (en, nx, nz) => hitWith(api, en, (big ? 16 : 20) * p.mods.damageMult, nx * 9, nz * 9, 'AUFSCHLAG'));
     }
   }
 }
