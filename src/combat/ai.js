@@ -97,7 +97,8 @@ function startAttack(en) {
 }
 
 export function updateEnemyAI(en, dt, slow, api) {
-  const p = state.player;
+  // Ein Trugbild zieht die Angriffe auf sich
+  const p = state.decoy || state.player;
   const dx = p.x - en.x, dz = p.z - en.z, d = Math.hypot(dx, dz) || 1;
   const toPlayer = Math.atan2(dx, dz);
   const ranged = RANGED[en.type];
@@ -203,7 +204,7 @@ export function updateEnemyAI(en, dt, slow, api) {
         // Stehst du auf einem Container, schlagen sie ihn kaputt
         if (p.perch && d < reach + 1) api.hitCover(p.perch, en.dmg * 2.5);
         api.burst(en.x, 0.4, en.z, en.move === 'slam' ? 0xa855f7 : 0xf43f5e, 10, 5.5, 0.3, 1.2);
-        if (d < reach && Math.abs((p.h || 0) - (en.h || 0)) < 1.2 && (en.move === 'slam' || front > 0.35)) api.hit(en.dmg * (en.move === 'slam' ? 1.3 : 1), en, en.move === 'slam');
+        if (!state.decoy && d < reach && Math.abs((p.h || 0) - (en.h || 0)) < 1.2 && (en.move === 'slam' || front > 0.35)) api.hit(en.dmg * (en.move === 'slam' ? 1.3 : 1), en, en.move === 'slam');
       }
       if (en.ai === 'windup') { en.ai = 'recover'; en.t = en.type === 'boss' ? 1.0 : 1.2; }
       en.atkTimer = en.cd * (enraged ? 0.55 : 1) * (0.8 + Math.random() * 0.5);
