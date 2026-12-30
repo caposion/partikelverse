@@ -9,7 +9,7 @@ import { loadPlayerModel } from '../world/characterMesh.js';
 import { HAIR_STYLES, BEARD_STYLES } from '../world/hair.js';
 import { HEADGEAR } from '../data/appearance.js';
 import { syncStageVisuals } from '../combat/evolution.js';
-import { ROUTES, routeOf } from '../combat/routing.js';
+import { ROUTES, routeOf, markType } from '../combat/routing.js';
 import { sfx, showToast, renderCharCards } from './hud.js';
 
 let draft = null;
@@ -18,6 +18,20 @@ let particlePts = [], revealAt = 0;
 let callbacks = { onStartGame: null, onReturnMenu: null };
 
 // Großer Zahlenraum: derselbe Seed zweimal ist praktisch ausgeschlossen
+// Wie im Spiel: ein angeborenes Mal geht vor, sonst entscheidet das Element
+function bodyType(ev, zone) {
+  const m = ev.raw.gen >= 3 && ev.raw.zones?.[zone]?.m;
+  if (m && m !== 'none') return markType(m, ev.t1.elem);
+  return zone === 'legs' ? routeOf(ev).legs : zone === 'rightArm' ? routeOf(ev).arms : null;
+}
+
+// Ein ausgelöstes, noch nicht fertiggestelltes Ergebnis bleibt liegen: kein Neuwürfeln durch Schließen
+const PENDING = 'partikelverse_pending';
+const pending = {
+  get() { try { return JSON.parse(localStorage.getItem(PENDING)); } catch (e) { return null; } },
+  set(v) { try { v ? localStorage.setItem(PENDING, JSON.stringify(v)) : localStorage.removeItem(PENDING); } catch (e) { /* ohne Speicher gilt es nur bis zum Schließen */ } }
+};
+
 const newSeed = () => 1 + Math.floor(Math.random() * 2147480000);
 
 function createBlankDraft() {
@@ -41,7 +55,8 @@ function createBlankDraft() {
 }
 
 export function openEditor(existingChar = null) {
-  draft = existingChar ? JSON.parse(JSON.stringify(existingChar)) : createBlankDraft();
+  const waiting = !existingChar && pending.get();
+  draft = existingChar ? JSON.parse(JSON.stringify(existingChar)) : waiting || createBlankDraft();
   if (!draft.zones) draft.zones = makeDefaultZones();
   if (!draft.mastery) draft.mastery = MASTERIES[0];
   if (draft.mass === undefined) draft.mass = 52;
@@ -56,7 +71,8 @@ export function openEditor(existingChar = null) {
   document.getElementById('startOverlay').classList.add('hidden');
   document.getElementById('editorOverlay').classList.remove('hidden');
 
-  setEditorStep(existingChar ? 4 : 1);
+  setEditorStep(existingChar ? 4 : waiting ? 2 : 1);
+  if (waiting) showToast('Dein Partikel steht schon fest. Stelle ihn fertig.');
 }
 
 function setEditorStep(step) {
@@ -248,8 +264,9 @@ function renderStep4() {
   document.getElementById('edFinRouting').innerHTML = `
     <div class="rounded-xl bg-slate-900/85 border border-slate-700/80 p-2.5">
       <div class="text-[9.5px] font-black uppercase text-slate-400">Körper-Routing</div>
-      <div class="text-slate-200 mt-0.5"><strong>Beine:</strong> ${ROUTES[routeOf(ev).legs].leg[1]}</div>
-      <div class="text-slate-200"><strong>Arme:</strong> ${ROUTES[routeOf(ev).arms].arm[1]}</div>
+      <div class="text-slate-200 mt-0.5"><strong>Beine:</strong> ${ROUTES[bodyType(ev, 'legs')].leg[1]}</div>
+      <div class="text-slate-200"><strong>Rechter Arm:</strong> ${ROUTES[bodyType(ev, 'rightArm')].arm[1]}</div>
+      ${bodyType(ev, 'leftArm') ? `<div class="text-slate-200"><strong>Linker Arm:</strong> ${ROUTES[bodyType(ev, 'leftArm')].arm[1]}</div>` : ''}
     </div>
     <div class="rounded-xl bg-slate-900/85 border border-slate-700/80 p-2.5">
       <div class="text-[9.5px] font-black uppercase text-slate-400">Kampf-Kit &amp; Physis</div>
@@ -413,14 +430,10 @@ export function initEditorUi(cbs) {
 
   document.getElementById('btnTriggerEvo').onclick = () => {
     draft.seed = draft.gen >= 2 ? newSeed() : 10000 + Math.floor(Math.random() * 89999);
+    pending.set(draft);
     sfx.levelUp(); setEditorStep(2);
   };
 
-  document.getElementById('btnBackStep1').onclick = () => { sfx.ui(); setEditorStep(1); };
-  document.getElementById('btnRerollEvo2').onclick = () => {
-    draft.seed = draft.gen >= 2 ? newSeed() : 10000 + Math.floor(Math.random() * 89999);
-    sfx.ui(); renderStep2();
-  };
   document.getElementById('btnToStep3').onclick = () => { sfx.ui(); setEditorStep(3); };
 
   // Step 3 inputs
@@ -455,6 +468,7 @@ export function initEditorUi(cbs) {
   document.getElementById('btnFinalizeChar').onclick = () => {
     if (!draft.name.trim()) draft.name = 'Unikat';
     saveDraftToStorage(false);
+    pending.set(null);
     sfx.levelUp();
     setEditorStep(4);
     showToast(`Finaler Charakter erstellt & gespeichert: ${draft.name}`);
