@@ -17,6 +17,7 @@ import { buildCharacterMesh } from '../world/characterMesh.js';
 import { sfx, spawnFct, flashActionEl, showEndScreen } from '../ui/hud.js';
 import { note } from './memory.js';
 import { resetSenses, updateSenses, blockHit, afterHit, afterBlock, surviveDeath, onParried, onDodged, onHeavy, onKill, enemyTime } from './senses.js';
+import { chestReaction, updateInnate, resetInnate } from './innate.js';
 import { resetWege, updateWege, onParry, onSwing, onConstructReturn, wegeRange } from './wege.js';
 import { groundY, applyHeight, coverTop } from '../world/terrain.js';
 import { ROUTES, legsType, armType, legRoute, armRoute, updateRouting, resetRouting, inSmoke, smokeWall } from './routing.js';
@@ -99,6 +100,7 @@ export function spawnSteamCloud(x, z, radius = 2.8) {
 export function resetDynamicEntities() {
   resetWege();
   resetSenses();
+  resetInnate();
   clearGroup(dynamicGroup);
   state.projectiles = []; state.constructs = []; state.clouds = []; state.fusion = null; state.player.symCd = 0;
   state.particles = []; state.enemies = []; state.decals = []; state.arcLines = []; state.motes = [];
@@ -673,6 +675,7 @@ export function damagePlayer(dmg, skipParry = false, source = null, unblockable 
   sfx.hurt();
   spawnFct(`-${Math.round(dmg * mult)}`, player.x, 2.5, player.z, '#f87171', 15);
   afterHit(source, routeApi());
+  chestReaction(routeApi());
   if (player.hp <= 0 && !surviveDeath()) {
     if (state.gameMode === 'train') {
       player.hp = player.maxHp;
@@ -819,7 +822,7 @@ export function doLmbAttack(heavy = false) {
 
   // Archetyp prägt die Form
   if (currentEval.form && !pure && hitEnemies.length && (heavy || finisher)) {
-    if (currentEval.raw.archetype === 'mind') hitEnemies.forEach(en => { en.lagTimer = Math.max(en.lagTimer || 0, 0.35); });
+    if (currentEval.raw.archetype === 'mind') hitEnemies.forEach(en => { en.lagTimer = Math.max(en.lagTimer || 0, 0) + 0.35; });
     if (currentEval.raw.archetype === 'entropy') [...state.enemies].forEach(en => {
       if (!hitEnemies.includes(en) && hitEnemies.some(o => Math.hypot(o.x - en.x, o.z - en.z) < 2.4)) damageEnemy(en, baseDmg * 0.2, 'normal', 0, 0, true, 'SPLITTER');
     });
@@ -1223,6 +1226,7 @@ export function updateCombatStep(dt) {
 
   updateWege(dt, wegeApi());
   updateSenses(dt, routeApi());
+  updateInnate(dt);
 
   // Constructs & Faden-Spannung
   state.tetherLines.forEach(l => { scene.remove(l); l.geometry.dispose(); });
