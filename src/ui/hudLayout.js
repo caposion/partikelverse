@@ -3,8 +3,8 @@ import { state } from '../state.js';
 import { showToast } from './hud.js';
 
 const KEY = 'partikelverse_hud';
-const IDS = ['moveJoyBase', 'aimJoyBase', 'mobStanceBtn', 'mobSymBtn', 'mobArmBtn', 'mobBlockBtn', 'mobRecBtn', 'mobDashBtn', 'mobRmbBtn'];
-const LATER = ['mobSymBtn', 'mobArmBtn', 'mobRmbBtn'];
+const IDS = ['moveJoyBase', 'aimJoyBase', 'mobStanceBtn', 'mobSymBtn', 'mobArmBtn', 'mobArm2Btn', 'mobBlockBtn', 'mobRecBtn', 'mobDashBtn', 'mobRmbBtn'];
+const LATER = ['mobSymBtn', 'mobArmBtn', 'mobArm2Btn', 'mobRmbBtn'];
 const el = id => document.getElementById(id);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const orientation = () => (window.innerHeight >= window.innerWidth ? 'portrait' : 'landscape');
