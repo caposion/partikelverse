@@ -66,7 +66,8 @@ export function onSwing(api, { hits, heavy, finisher, dmg }) {
   }
 
   if (path === 3) {
-    const push = has('ventil') ? 20 : 14;
+    const matter = state.currentEval.form && state.currentEval.raw.archetype === 'matter' ? 1.35 : 1;
+    const push = (has('ventil') ? 20 : 14) * matter;
     hits.forEach(en => {
       if (!alive(en) || isDummy(en)) return;
       const d = dist(en, player) || 1;
