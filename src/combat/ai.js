@@ -4,6 +4,7 @@ import { toon, flat } from '../world/comicStyle.js';
 import { spawnFct, sfx } from '../ui/hud.js';
 import { groundY, DOCK } from '../world/terrain.js';
 import { inSmoke, smokeBetween } from './routing.js';
+import { updateWarden } from './bossWarden.js';
 
 const THREE = window.THREE;
 const RANGED = { fluid: true, ghost: true };
@@ -97,6 +98,7 @@ function startAttack(en) {
 }
 
 export function updateEnemyAI(en, dt, slow, api) {
+  if (en.warden) return updateWarden(en, dt, slow, api, walk);
   // Ein Trugbild zieht die Angriffe auf sich
   const p = state.decoy || state.player;
   const dx = p.x - en.x, dz = p.z - en.z, d = Math.hypot(dx, dz) || 1;
@@ -222,6 +224,6 @@ export function updateEnemyAI(en, dt, slow, api) {
 export function updateIcons(en) {
   en.shieldIcon.visible = en.guard && en.ai !== 'stunned';
   en.stunIcon.visible = en.ai === 'stunned';
-  en.openIcon.visible = en.ai === 'recover';
+  en.openIcon.visible = en.ai === 'recover' && !en.warden; // der Wächter bleibt dabei gepanzert
   en.stunIcon.rotation.y += 0.09;
 }

@@ -1,7 +1,7 @@
 // Comic-Karte am oberen Rand. Vor Bossen wird abgedunkelt und kurz angehalten.
 import { state } from '../state.js';
 import { save, change } from '../progress.js';
-import { SPEAKERS, MILESTONES, REACTIONS, TWIST, actFor, bossName } from '../data/storyData.js';
+import { SPEAKERS, MILESTONES, REACTIONS, TWIST, actFor, bossName, portrait, restLine, FRAGMENTS, BOSS_TIPS } from '../data/storyData.js';
 
 let timer = 0, paused = false;
 const el = () => document.getElementById('vignette');
@@ -16,20 +16,22 @@ export function hideStory() {
   paused = false;
 }
 
+const face = who => (portrait(who) ? `<img class="vg-face" src="${portrait(who)}" alt="" onerror="this.remove()">` : '');
+
 function card(head, [who, text], hint, boss) {
   hideStory();
   const box = el();
   if (!box) return;
-  const [name, color] = SPEAKERS[who];
+  const [name, color] = SPEAKERS[who], voice = who === 'akarin' || who === 'kal';
   box.innerHTML = `<div class="vg-card" style="--who:${color}">
     <div class="vg-head">${head}${boss ? '<span class="vg-boss">BOSS</span>' : ''}</div>
-    <div class="vg-text"><b>${name}</b> ${text}</div>
-    ${hint ? `<div class="vg-hint">${hint}</div>` : ''}</div>`;
-  box.className = boss ? 'vg-dim' : '';
+    <div class="vg-body">${face(who)}<div><div class="vg-text"><b>${voice ? 'Echo · ' : ''}${name}</b> ${text}</div>
+    ${hint ? `<div class="vg-hint">${hint}</div>` : ''}</div></div></div>`;
+  box.className = boss ? 'vg-dim' : 'vg-small';
   box.onclick = e => { e.stopPropagation(); hideStory(); };
   if (boss && state.gameState === 'playing') { paused = true; state.gameState = 'story'; state.chargeStart = 0; }
   // Lange Sätze bleiben länger stehen
-  timer = setTimeout(hideStory, Math.min(8000, 3000 + text.length * 40));
+  timer = setTimeout(hideStory, boss ? 7000 : Math.min(5000, 2000 + text.length * 32));
 }
 
 // Welche Stimme passt gerade? Meilenstein vor Ereignis vor Stimmung.
@@ -56,9 +58,13 @@ export function areaStory(n, boss, count) {
     if (pick.pooled) st.pool.push(pick.pooled);
     if (boss) st.bossTry = { n, count: m.bossTry?.n === n ? m.bossTry.count + 1 : 1 };
   });
-  const hint = boss ? bossName(n) : `${act.hint} · ${count} Gegner`;
+  // Nur beim Boss eine dritte Zeile: die Karte soll klein bleiben
+  const hint = boss ? [bossName(n), BOSS_TIPS[n]].filter(Boolean).join(' — ') : '';
   card(`GEBIET ${n} · ${act.place.toUpperCase()}`, pick.line, hint, boss);
 }
+
+// Wird man getroffen, verschwindet die kleine Karte sofort
+export const clearSmallStory = () => { if (el()?.className === 'vg-small') hideStory(); };
 
 // Halbzeit: nach dem Fall des Riegels kommt das Signal durch
 export function twistStory() {
@@ -68,3 +74,33 @@ export function twistStory() {
 }
 
 export const noteStory = key => keep(st => { st[key] = true; });
+
+// Sprechblase unter den Reitern am Ruheort
+export function restTalk(tab, ctx) {
+  const box = document.getElementById('restTalk');
+  if (!box) return;
+  const [who, text] = restLine(tab, { ...ctx, m: save().story || {} });
+  const [name, color] = SPEAKERS[who];
+  box.style.setProperty?.('--who', color);
+  box.innerHTML = `${face(who)}<div><b>${name}</b> ${text}</div>`;
+}
+
+// Archiv der Funk-Fragmente
+export function refreshArchiveButton() {
+  const btn = document.getElementById('btnArchive');
+  if (!btn) return;
+  btn.textContent = `Archiv (${(save().story?.fragments || []).length}/${FRAGMENTS.length})`;
+  btn.onclick = openArchive;
+}
+
+export function openArchive() {
+  const box = document.getElementById('archive'), found = save().story?.fragments || [];
+  const entry = f => found.includes(f.id)
+    ? `<article style="--who:${SPEAKERS[f.who][1]}">${face(f.who)}<div><h3>${f.title}</h3>${f.lines.map(l => `<p>${l}</p>`).join('')}</div></article>`
+    : `<article class="arc-missing"><div><h3>Fragment ${f.id}</h3><p>Noch verschollen · Gebiet ${f.area}${f.area % 5 === 0 ? ' (Boss)' : ''}</p></div></article>`;
+  box.innerHTML = `<div class="arc-sheet"><header><b>Funk-Archiv ${found.length}/${FRAGMENTS.length}</b><button id="btnArchiveClose">Schließen</button></header>
+    <div class="arc-list">${FRAGMENTS.map(entry).join('')}<div class="arc-note">Verpasste Fragmente holst du dir in den Tiefen Zonen von den Bossen.</div></div></div>`;
+  box.className = '';
+  document.getElementById('btnArchiveClose').onclick = () => { box.className = 'hidden'; };
+}
+export const closeArchive = () => { const box = document.getElementById('archive'); if (box) box.className = 'hidden'; };

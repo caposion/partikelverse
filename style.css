@@ -322,3 +322,35 @@ h1 { color: #ffb347 !important; -webkit-text-stroke: 5px #0f0b0e; paint-order: s
 @media (max-height: 500px) { #vignette { padding-top: 56px; } .vg-text { font-size: 13px; } }
 @keyframes vg-in { from { transform: translateY(-10px); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .vg-card { animation: none; } }
+
+.vg-body { display: flex; gap: 10px; align-items: flex-start; margin-top: 5px; }
+.vg-body > div { min-width: 0; }
+.vg-body .vg-text { margin-top: 0; }
+.vg-face { width: 56px; height: 56px; flex: none; object-fit: cover; border: 2px solid #0b0c0f; box-shadow: 2px 2px 0 var(--who); }
+.rest-talk { --who: #22d3ee; display: flex; gap: 10px; align-items: center; margin: 10px 16px 0; padding: 7px 10px; background: #e9e2d0; color: #14161a; border: 3px solid #0b0c0f; border-left: 8px solid var(--who); font-size: 13px; font-weight: 600; line-height: 1.3; }
+.rest-talk:empty { display: none; }
+.rest-talk b { background: #0b0c0f; color: var(--who); padding: 0 5px; margin-right: 4px; font-size: 10px; letter-spacing: .06em; text-transform: uppercase; }
+@media (max-height: 500px) { .vg-face { width: 44px; height: 44px; } .rest-talk { margin-top: 6px; font-size: 12px; } .rest-talk .vg-face { width: 36px; height: 36px; } }
+
+.arc-open { margin: 8px 16px 0; padding: 6px 10px; align-self: flex-start; font-size: 11px; font-weight: 900; text-transform: uppercase; letter-spacing: .06em; background: #14161a; color: #fde68a; border: 2px solid #fbbf24; }
+#archive { position: fixed; inset: 0; z-index: 50; background: rgba(5, 7, 11, .8); display: flex; align-items: center; justify-content: center; padding: 12px; }
+#archive.hidden { display: none; }
+.arc-sheet { width: min(480px, 100%); max-height: 92vh; display: flex; flex-direction: column; background: #e9e2d0; color: #14161a; border: 3px solid #0b0c0f; box-shadow: 5px 5px 0 #0b0c0f; }
+.arc-sheet header { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 12px; border-bottom: 3px solid #0b0c0f; }
+.arc-sheet header button { background: #0b0c0f; color: #e9e2d0; font-size: 11px; font-weight: 900; padding: 6px 10px; }
+.arc-list { overflow-y: auto; min-height: 0; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+.arc-list article { flex: none; display: flex; gap: 10px; border: 2px solid #0b0c0f; border-left: 7px solid var(--who); padding: 7px 9px; }
+.arc-list h3 { font-size: 12px; font-weight: 900; text-transform: uppercase; margin: 0 0 3px; }
+.arc-list p { font-size: 13px; line-height: 1.35; margin: 0; }
+.arc-list .arc-missing { opacity: .5; border-style: dashed; border-left-width: 2px; }
+.arc-note { font-size: 11px; font-weight: 700; opacity: .7; }
+
+/* Kleine Karte beim Gebietswechsel: ein schmaler Streifen, Antippen geht durch ins Spiel */
+#vignette.vg-small { padding-top: calc(env(safe-area-inset-top, 0px) + 46px); }
+.vg-small .vg-card { pointer-events: none; width: min(330px, 92vw); padding: 4px 8px 5px; border-width: 2px; border-left-width: 6px; box-shadow: 3px 3px 0 #0b0c0f; opacity: .94; }
+.vg-small .vg-head { font-size: 9px; border-bottom-width: 1px; padding-bottom: 1px; }
+.vg-small .vg-body { gap: 7px; margin-top: 3px; }
+.vg-small .vg-face { width: 32px; height: 32px; border-width: 1px; }
+.vg-small .vg-text { font-size: 11.5px; line-height: 1.25; }
+.vg-small .vg-text b { font-size: 9px; padding: 0 3px; }
+@media (max-height: 500px) { #vignette.vg-small { padding-top: 4px; } .vg-small .vg-card { width: min(380px, 60vw); } }

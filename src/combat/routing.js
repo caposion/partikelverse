@@ -7,6 +7,7 @@ import { addEffect } from './effects.js';
 import { spawnFct, sfx } from '../ui/hud.js';
 import { coverTop, groundY } from '../world/terrain.js';
 import { HELPER, isForged, armMark } from './strikeMarks.js';
+import { LICHT_LEGS, legKey, runLicht } from './legLicht.js';
 
 const THREE = window.THREE;
 
@@ -22,6 +23,9 @@ export const ROUTES = {
   ringer:    { leg: ['RINGSPRUNG', 'Sprung, dessen Landung eine große Ringwelle wirft', 14, 24, 1.5], arm: ['WURFRING', 'Ring fliegt hinaus und kehrt zurück, trifft zweimal', 14, 20] },
   thread:    { leg: ['FADEN', 'Faden zur nächsten Wand oder Deckung und heranziehen, Prismen in Laufrichtung zuerst', 9, 14, 0.7], arm: ['ZUG', 'Faden-Zug: reißt den nächsten Gegner heran und lähmt ihn', 14, 20] }
 };
+
+// Lichtenberg auf den Beinen verzweigt sich je nach Element anders
+Object.entries(LICHT_LEGS).forEach(([elem, leg]) => { ROUTES['licht_' + elem] = { leg }; });
 
 // Ab gen 4 hilft der linke Arm: eigene Fähigkeiten (h_…), der rechte Arm ist die Waffe
 const HELP_COST = { riss: 20, lichtenberg: 22, spiral: 20, ring: 18, wabe: 20, leit: 14, impuls: 20 };
@@ -114,7 +118,7 @@ const innateType = (zone, ev) => {
 
 export function legsType() {
   const ev = state.currentEval;
-  return inkType(state.player.ink?.legs, ev.t1.elem) || innateType('legs', ev) || routeOf(ev).legs;
+  return legKey(inkType(state.player.ink?.legs, ev.t1.elem) || innateType('legs', ev) || routeOf(ev).legs, ev.t1.elem);
 }
 
 // side: 'rightArm' oder 'leftArm'. Den linken Arm gibt es erst mit Tätowierung.
@@ -162,6 +166,8 @@ export function legRoute(type, mx, mz, api) {
     sfx.crack(); ring(p.x, p.z, 2.6, state.currentEval.colorHex);
     around(p.x, p.z, 2.6, (en, nx, nz) => hitWith(api, en, 14 * p.mods.damageMult, nx * 12, nz * 12, 'DÜSE!'));
     dash(34, 0.16);
+  } else if (type.startsWith('licht_')) {
+    runLicht(type.slice(6), mx, mz, api, { around, hit: hitWith, smokeWall, ring });
   } else if (type === 'licht') {
     sfx.electric(); dash(24, 0.36); state.trails.push({ t: 0.36, kind: 'zig', hit: new Set(), mx, mz, side: 1, next: 0 });
   } else if (type === 'ringer') {
@@ -443,6 +449,8 @@ export function updateRouting(dt, api) {
       }
       around(p.x, p.z, 1.3, en => { if (!t.hit.has(en)) { t.hit.add(en); hitWith(api, en, 14 * p.mods.damageMult, 0, 0, 'ZICKZACK'); } });
       if (t.t <= 0) state.trails.splice(i, 1);
+    } else if (t.kind === 'licht') {
+      if (!t.step(dt)) state.trails.splice(i, 1);
     } else if (t.kind === 'ward') {
       // Abwehrwelle: Geschosse in Reichweite verpuffen
       shootDown(s => Math.hypot(s.x - p.x, s.z - p.z) < t.r);

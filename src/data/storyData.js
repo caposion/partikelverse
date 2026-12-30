@@ -1,21 +1,23 @@
 // Story: Akte, Bosse und kurze Stimmen. Reine Daten. Der Bruch liegt acht Jahre zurück.
-export const SPEAKERS = { lana: ['Lana', '#22d3ee'], rade: ['Rade', '#f59e0b'], echo: ['Echo', '#a78bfa'] };
+export const SPEAKERS = { lana: ['Lana', '#22d3ee'], rade: ['Rade', '#f59e0b'], echo: ['Echo', '#a78bfa'], akarin: ['Akarin', '#60a5fa'], kal: ['Kal', '#fb923c'] };
+export const portrait = who => (who === 'echo' ? '' : `assets/portraits/${who}.jpg`);
 
 export const ACTS = [
   { place: 'Hafenbecken', hint: 'Dunkles Wasser ringsum', pool: [
     ['lana', 'Die Kräne stehen seit acht Jahren still. Die Sperren darunter nicht.'],
     ['lana', 'Ich sehe dich nur auf dem Peilgerät. Geh langsam, hör aufs Summen.'],
-    ['echo', '„Schleuse drei abriegeln. Keiner kommt rein, keiner raus.“'],
+    ['akarin', '„Schleuse drei abriegeln. Keiner kommt rein, keiner raus.“'],
     ['rade', 'Hier haben wir die ersten Siegel gestochen. Damals hielten wir das für Schutz.']] },
   { place: 'Trümmerstraße', hint: 'Alte Frontlinie', pool: [
     ['rade', 'Jedes Wrack hier stand mal in einer Schlange Richtung Ausgang.'],
     ['lana', 'Die Risse im Asphalt laden noch. Fass nichts an, was blau flackert.'],
     ['echo', '„Sie haben die Wand gesprengt. Lauft, solange sie offen ist!“'],
-    ['rade', 'Die Gefallenen tragen meine Nadelarbeit. Ich erkenne jeden Strich.']] },
+    ['rade', 'Die Gefallenen tragen meine Nadelarbeit. Ich erkenne jeden Strich.'],
+    ['kal', '„Reißt sie ein. Was fließt, gehört nicht hinter eine Wand.“']] },
   { place: 'Industrie-Unterdeck', hint: 'Enge Schächte unter der Stadt', pool: [
     ['lana', 'Über dir liegt die Brücke. Die Rohre führen direkt hinauf.'],
     ['rade', 'Akarin sagte: Druck hält alles zusammen. Bis er es nicht mehr tut.'],
-    ['echo', '„Druck steigt. Ventile bleiben zu. Das ist ein Befehl.“'],
+    ['akarin', '„Druck steigt. Ventile bleiben zu. Das ist ein Befehl.“'],
     ['lana', 'Hier unten ist mein Funk schwach. Wenn ich schweige, geh weiter.']] },
   { place: 'Hochbrücke', hint: 'Sturm, kein Geländer hält ewig', pool: [
     ['lana', 'Das war unsere Route. Sechs Leute, eine Nacht, keine Rückkehr.'],
@@ -24,14 +26,15 @@ export const ACTS = [
     ['lana', 'Der Regen stört das Signal. Aber es ist noch da. Es ist noch da.']] },
   { place: 'Asche-Viertel', hint: 'Verbrannter Stadtkern', pool: [
     ['rade', 'Atme flach. Was hier fliegt, war mal Beton und Partikel.'],
-    ['echo', '„Kal, hör auf! Wenn du sie öffnest, brennt das ganze Viertel!“'],
+    ['akarin', '„Kal, hör auf! Wenn du sie öffnest, brennt das ganze Viertel!“'],
     ['lana', 'Die Zeitstempel im Signal springen. Das gefällt mir nicht.'],
     ['rade', 'Zwei Brüder, eine Stadt. Keiner wollte nachgeben.']] },
   { place: 'Nullpunkt', hint: 'Das Zentrum des Bruchs', pool: [
     ['lana', 'Dieselben Worte. Alle vierzig Sekunden dieselben Worte.'],
     ['rade', 'Hier oben ist nichts mehr fest. Auch nicht das, was du weißt.'],
     ['echo', '„Kern halten.“ — „Nein. Lass ihn los.“'],
-    ['lana', 'Ich bleib auf dem Kanal. Egal, was wir da hören.']] }
+    ['lana', 'Ich bleib auf dem Kanal. Egal, was wir da hören.'],
+    ['kal', '„Bruder, sieh hin. Du hältst nichts mehr. Es hält dich.“']] }
 ];
 export const DEEP = { place: 'Tiefe Zone', hint: 'Der Riss geht weiter auf', pool: [
   ['lana', 'Das Signal ist still. Die Risse sind es nicht.'],
@@ -62,6 +65,7 @@ export const BOSSES = {
   20: 'Brücken-Kommandant', 25: 'Der Ausgebrannte', 30: 'Akarin & Kal · Die Resonanz'
 };
 const ELITES = ['Sperr-Wächter', 'Strom-Echo', 'Überprägter'];
+export const BOSS_TIPS = { 5: 'Lass ihn gegen Wände rammen · Mit Schub durch die Welle' };
 export const bossName = n => BOSSES[n] || ELITES[(n / 5) % ELITES.length];
 
 // Reaktionen auf das, was gerade passiert ist
@@ -75,3 +79,48 @@ export const REACTIONS = {
   symbiose: ['lana', 'Mein Messgerät dreht durch. Kern und Strom gleichzeitig? Das hielt seit dem Bruch niemand.']
 };
 export const TWIST = ['lana', 'Warte. Die Störung ist weg. Da funkt jemand, jetzt, von der anderen Seite.'];
+
+// Am Ruheort: Lana bei Aufsteigen und Speichern, Rade bei Tinte und Malen.
+// point = Gebiet des Ruheorts, m = Story-Gedächtnis, level = Charakter-Level
+export function restLine(tab, { point = 0, level = 1, canLevel = false, m = {} }) {
+  const turn = list => list[Math.floor(point / 5) % list.length];
+  if (tab === 'level') {
+    if (canLevel) return ['lana', 'Du hast genug Resonanz gesammelt. Nutz sie, bevor sie dir jemand abnimmt.'];
+    if (point >= 30) return ['lana', `Die Schleife ist still. Level ${level}, und du stehst noch. Ich auch.`];
+    if (point >= 25) return ['lana', 'Das Signal wiederholt sich. Ich will nicht darüber reden. Noch nicht.'];
+    if (point >= 20) return ['lana', 'Das Abzeichen kenne ich. Wir gehen weiter, ich muss wissen, wer noch lebt.'];
+    if (point >= 15) return ['lana', 'Das Signal hält. Sechs Leute hatte mein Trupp. Einer davon funkt.'];
+    return ['lana', turn(['Gut gemacht. Kurz durchatmen, dann weiter landeinwärts.', 'Die Sperren reagieren auf dich. Niemand hat sie je abgeschaltet.', 'Jenseits der Brücke ist es seit acht Jahren still.'])];
+  }
+  if (tab === 'save') {
+    if (point >= 15) return ['lana', 'Stand gesichert. Ich halte den Kanal offen.'];
+    return ['lana', 'Ich trag dich auf meiner Karte ein. Falls du nicht zurückkommst.'];
+  }
+  if ((m.inkDeaths || 0) >= 2) return ['rade', 'Schon wieder nackte Haut. Tinte wäscht sich ab. Narben nicht.'];
+  if (tab === 'tattoo') {
+    if (point >= 25) return ['rade', 'Er hat Ruhe, dank dir. Die Nadel halte ich jetzt nur noch für die Lebenden.'];
+    if (point >= 20) return ['rade', 'Da drüben läuft mein schlechtestes Werk herum. Wenn du ihn triffst, erlös ihn.'];
+    if (point >= 10) return ['rade', 'Die Siegel hat Akarin entworfen. Ich hab sie gestochen. Das ist nicht besser.'];
+    return ['rade', turn(['Tinte hat ihren Preis. Jedes Mal ein bisschen mehr.', 'Halt still. Meine Hände sind ruhig, deine sollten es auch sein.'])];
+  }
+  if (point >= 20) return ['rade', 'Akarin wollte, dass jeder Körper dasselbe Siegel trägt. Deins gehört nur dir.'];
+  if (point >= 10) return ['rade', 'Male kann ich nicht stechen. Die macht der Körper selbst. Zum Glück.'];
+  return ['rade', 'Narben sind Leitungen, die sich gemerkt haben, wie es wehtat.'];
+}
+
+// ---------- Funk-Fragmente ----------
+// area = Fundort: Bosse (5, 10 …) lassen ihres fallen, die anderen liegen am Rand des Gebiets
+export const FRAGMENTS = [
+  { id: 1, area: 3, who: 'akarin', title: 'Akarins Protokoll I', lines: ['Partikeldichte über den Grenzwerten.', 'Wir sperren drei Straßen, nur für eine Nacht.', 'Kal nennt das übertrieben. Er hat die Brandopfer nicht gesehen.'] },
+  { id: 2, area: 5, who: 'kal', title: 'Kals Aufzeichnung I', lines: ['Aus einer Nacht sind vierzig Tage geworden.', 'Die Leute am Hafen dürfen nicht mehr raus.', 'Er sagt, es sei zu ihrem Schutz. Er glaubt das wirklich.'] },
+  { id: 3, area: 8, who: 'akarin', title: 'Akarins Protokoll II', lines: ['Ungeprägte Körper verlieren unter Druck die Kontrolle.', 'Die Feld-Prägung ist ab sofort Pflicht für alle Wachen.', 'Rade stellt Fragen. Er sticht trotzdem.'] },
+  { id: 4, area: 10, who: 'kal', title: 'Kals Aufzeichnung II', lines: ['Heute Nacht haben wir Schleuse drei geöffnet.', 'Zweihundert sind raus.', 'Zwei Wächter nicht. Ich sehe sie immer noch.'] },
+  { id: 5, area: 13, who: 'akarin', title: 'Akarins Befehl', lines: ['Die Prägung gilt jetzt auch für Zivilisten.', 'Wer sie verweigert, bleibt hinter der Sperre.', 'Ich weiß, wie das klingt. Schalte es nicht ab, Bruder.'] },
+  { id: 6, area: 15, who: 'kal', title: 'Kals Aufzeichnung III', lines: ['Unter der Brücke baut er einen Druckspeicher.', 'Damit hält er jede Sperre der Stadt. Für immer.', 'Oder er sprengt alles. Ich will nicht wissen, was von beidem.'] },
+  { id: 7, area: 18, who: 'lana', title: 'Nacht des Bruchs I', lines: ['Relais, hier Trupp Sieben, wir sind zu sechst auf der Brücke.', 'Unter uns zittert alles.', 'Lana, bleib am Gerät. Wir melden uns von drüben.'] },
+  { id: 8, area: 20, who: 'lana', title: 'Nacht des Bruchs II', lines: ['Wir sind drüben. Beide Brüder sind hier.', 'Sie streiten nicht mehr, sie kämpfen.', 'Geh nicht vom Kanal. Bitte.'] },
+  { id: 9, area: 23, who: 'akarin', title: 'Akarins Protokoll IV', lines: ['Der Speicher hält den Druck nicht.', 'Ich kann ihn nur noch von innen halten.', 'Kal darf nicht öffnen. Er wird es tun.'] },
+  { id: 10, area: 25, who: 'kal', title: 'Kals letzte Aufzeichnung', lines: ['Er steht mitten drin und hält alles fest, auch sich selbst.', 'Wenn ich öffne, ist er frei. Und das Viertel brennt.', 'Ich weiß nicht, ob ich ihn rette oder alle verliere.'] },
+  { id: 11, area: 28, who: 'lana', title: 'Nacht des Bruchs III', lines: ['Relais, die Luft brennt. Drei von uns sind weg.', 'Kern und Strom prallen aufeinander.', 'Wir können nicht zurück. Hört uns jemand?'] },
+  { id: 12, area: 30, who: 'lana', title: 'Nacht des Bruchs IV', lines: ['Unser Sender hängt im Riss. Er wird nicht leer.', 'Also sprechen wir drauf, solange wir können.', 'Lana, wenn du das hörst: Es war nicht deine Schuld, dass du geblieben bist.'] }
+];

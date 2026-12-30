@@ -2,7 +2,8 @@
 import { ARENA_HALF, state, poolCap } from '../state.js';
 import { mulberry32 } from '../data/dnaEngine.js';
 import { makeLayout, loadArena } from './arenaGen.js';
-import { themeGroup, worldGroup, dynamicGroup, box, container, addFloor, setOpenWorld, followFocus, setArenaLook, buildArenaProps } from './arena3d.js';
+import { themeGroup, worldGroup, dynamicGroup, box, container, addFloor, setOpenWorld, followFocus, setArenaLook, buildArenaProps, setMood } from './arena3d.js';
+import { moodFor } from './weather.js';
 import { world, outside } from './bounds.js';
 import { DOCK } from './terrain.js';
 import { flat } from './comicStyle.js';
@@ -254,6 +255,7 @@ export function buildStory(seed, from = 0) {
   state.story = s;
   extendPath(s, from);
   setArenaLook({ theme: zoneTheme(s, from), docks: false });
+  setMood(moodFor(from));
   setOpenWorld(true);
   // Formen hängen vom Vorgänger ab: für dieselbe Welt von vorn bestimmen
   for (let i = 0; i < from - 1; i++) s.shapeOf[i] = pickShape(s, i, i > 0 ? opposite[s.dirs[i - 1]] : null, s.dirs[i]);
@@ -321,7 +323,7 @@ export function updateStory(dt, api) {
     dropArea(s, s.area - 2);
     refreshBounds(s);
     const zone = Math.floor(s.area / ZONE);
-    if (zone !== s.zone) { s.zone = zone; setArenaLook({ theme: zoneTheme(s, s.area), docks: false }); }
+    if (zone !== s.zone) { s.zone = zone; setArenaLook({ theme: zoneTheme(s, s.area), docks: false }); setMood(moodFor(s.area)); }
     api.spawnPack(area, packFor(s.area + 1));
   } else if (s.active && state.enemies.length === 0) {
     s.active = false; s.cleared = s.area + 1;

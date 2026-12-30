@@ -63,14 +63,16 @@ export function storyChar(ch) {
 export const WAKE_AT = [3, 12, 26, 45, 55];
 const WAKE_ORDER = ['rightArm', 'legs', 'torso', 'head', 'leftArm'];
 const marked = (zones, z) => !!(zones[z] && zones[z].m !== 'none');
+// Das Bein-Mal ersetzt den Schub. Es ist von Anfang an wach, damit sich die Bewegung nicht mitten im Spiel ändert.
+const withLegs = (s, zones) => (marked(zones, 'legs') && !s.woken.includes('legs') ? { ...s, woken: [...s.woken, 'legs'] } : s);
 const due = streak => WAKE_AT.filter(at => at <= streak).length;
 
 // Spielstände von früher behalten alles, was sie schon konnten
 function ensureWoken(ch) {
   const s = loadSave(ch.id);
-  if (s.woken) return s;
+  if (s.woken) return withLegs(s, storyChar(ch).zones);
   const begun = s.echo > 1 || s.point > 0, zones = storyChar(ch).zones;
-  const next = { ...s, woken: begun ? WAKE_ORDER.filter(z => marked(zones, z)) : [], wakes: 0, best: 0 };
+  const next = { ...s, woken: begun ? WAKE_ORDER.filter(z => marked(zones, z)) : marked(zones, 'legs') ? ['legs'] : [], wakes: 0, best: 0 };
   writeSave(ch.id, next);
   return next;
 }
@@ -180,10 +182,11 @@ export function die() {
     s.orb = s.res > 0 ? { x: p.x, z: p.z, amount: s.res } : null;
     const inked = Object.keys(p.ink || {}).length > 0;
     s.story = { seen: [], pool: [], ...s.story, died: true, inkLost: inked, inked: false };
+    s.story.inkDeaths = (s.story.inkDeaths || 0) + (inked ? 1 : 0);
     s.res = 0; s.run = null; s.newMarks = {}; s.echo = Math.max(s.echo, p.stage);
   });
 }
 
 export function newWorld(id) {
-  writeSave(id, { ...loadSave(id), seed: null, point: 0, run: null, orb: null, newMarks: {}, story: null, xp: 0, far: 0, echo: 0, woken: null, wakes: 0, best: 0 });
+  writeSave(id, { ...loadSave(id), seed: null, point: 0, run: null, orb: null, newMarks: {}, story: { seen: [], pool: [], fragments: loadSave(id).story?.fragments || [] }, xp: 0, far: 0, echo: 0, woken: null, wakes: 0, best: 0 });
 }

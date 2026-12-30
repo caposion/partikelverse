@@ -6,9 +6,11 @@ import { moveFor } from '../data/moves.js';
 import { clampInside, outside } from '../world/bounds.js';
 import { updateStory, spawnSpots, stageAt, areaXp, areaAt, nextDirName, isBossArea, record } from '../world/story.js';
 import { save, change, die, killValue, saveRun, wakeMarks } from '../progress.js';
-import { areaStory, twistStory, noteStory, hideStory } from '../ui/storyUi.js';
+import { areaStory, twistStory, noteStory, hideStory, clearSmallStory } from '../ui/storyUi.js';
 import { bossName } from '../data/storyData.js';
+import { makeWarden, removeWarden, armored, ARMOR } from './bossWarden.js';
 import { buildCamp, updateCamp } from '../world/camp.js';
+import { updateFragments } from '../world/fragments.js';
 import { updateHazards, touchHazard } from '../world/hazards.js';
 import { openRest } from '../ui/rest.js';
 import { weaknessOf, weakMult, isWeakTarget, addBadge, updateBadge, STANCE_NAMES, STANCE_CSS } from './weakness.js';
@@ -271,7 +273,9 @@ function spawnPack(area, pack) {
     const [type, hp, small] = kinds[i];
     const en = createEnemy(type, x, z, false, Math.round(type === 'boss' ? hp : hp * pack.hpScale), small);
     en.dmg *= pack.dmgScale;
-    en.atkTimer = 1 + Math.random() * 2.5;
+    // Beim Betreten erst orientieren: die ersten Angriffe kommen mit etwas Abstand
+    en.atkTimer = 3 + Math.random() * 2.5;
+    if (type === 'boss' && area.i === 4) makeWarden(en);
     spawnBurst(x, 1, z, 0xf43f5e, 6, 3, 0.4, 2);
   });
   const n = area.i + 1;
@@ -396,6 +400,11 @@ export function damageEnemy(en, dmg, kind = 'normal', kbX = 0, kbZ = 0, isBonus 
     else { finalDmg *= 0.12; bonus = false; label = 'SCHILD!'; }
   }
 
+  if (en.warden && !ENVIRONMENT.includes(bonusLabel) && armored(en)) {
+    finalDmg *= ARMOR; bonus = false; label = 'PANZER';
+    if (!(en.armorT > performance.now())) { en.armorT = performance.now() + 4000; spawnFct('Lock ihn gegen eine Wand!', en.x, 3.6, en.z, '#9fd8ff', 14); }
+  }
+
   if (isWeakTarget(en) && !ignoreWeak && !ENVIRONMENT.includes(bonusLabel)) {
     const m = weakMult(en, player.stance);
     finalDmg *= m;
@@ -435,9 +444,17 @@ export function damageEnemy(en, dmg, kind = 'normal', kbX = 0, kbZ = 0, isBonus 
   spawnBurst(en.x, 1.2, en.z, en.isEcho ? 0xc084fc : 0xf43f5e, 6, 4.5, 0.28);
 
   // Eisen-Richtmeister: zweimal eine Schild-Phase
-  if (en.type === 'boss' && en.hp > 0 && !en.dome && (en.phases || 0) < 2 && en.hp <= en.maxHp * (0.66 - (en.phases || 0) * 0.33)) raiseDome(en);
+  if (en.type === 'boss' && !en.warden && en.hp > 0 && !en.dome && (en.phases || 0) < 2 && en.hp <= en.maxHp * (0.66 - (en.phases || 0) * 0.33)) raiseDome(en);
+
+  // Halb besiegt ruft der Wächter Verstärkung
+  if (en.warden && !en.called && en.hp > 0 && en.hp <= en.maxHp * 0.5 && state.story) {
+    en.called = true;
+    spawnSpots(areaAt(state.story, state.story.area), 2).forEach(([x, z]) => { createEnemy('breaker', x, z, false, 55, true).atkTimer = 2; });
+    showToast('Der Wächter ruft Verstärkung!');
+  }
 
   if (en.hp <= 0) {
+    if (en.warden) removeWarden(en);
     player.stats.kills++;
     onKill(en);
     if (state.story) state.story.res += killValue(en, state.story.area);
@@ -669,6 +686,7 @@ export function setBlock(on) {
 // source: Angreifer oder Geschoss (für Blickrichtung), unblockable: nur Ausweichen hilft
 export function damagePlayer(dmg, skipParry = false, source = null, unblockable = false) {
   const { player } = state;
+  clearSmallStory();
   // Im Gleitflug gehen Nahkampfschläge unter dir durch
   if (player.glideT > 0.2 && !unblockable && source && source.ai) return 'dodge';
   if (player.dashTimer > Math.max(0.05, player.dodgeFloor || 0)) {
@@ -1540,6 +1558,7 @@ export function updateCombatStep(dt) {
   updateSymbiose(dt, symApi());
   if (state.gameMode === 'story') {
     updateStory(dt, { spawnPack, cleared: storyCleared });
+    if (state.story) updateFragments(dt, { pickup: (f, n, bonus) => { sfx.pickup(); spawnFct(`✦ +${bonus}`, player.x, 2.9, player.z, '#fde68a', 18); showToast(`✦ Fragment ${n}/12 gesichert: „${f.title}“`); } });
     updateCamp(dt, { rest: openRest, pickup: v => { sfx.pickup(); spawnFct(`✦ ${v} zurück!`, player.x, 2.9, player.z, '#c4b5fd', 18); } });
     if (state.gameState !== 'playing') return; // Prägung oder Sieg unterbrechen den Schritt
   }

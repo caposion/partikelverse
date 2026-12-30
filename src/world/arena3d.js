@@ -3,6 +3,7 @@
 // =========================================================================
 import { ARENA_HALF, state } from '../state.js';
 import { DOCK } from './terrain.js';
+import { createWeather } from './weather.js';
 import { damageContainer, litter } from './scenery.js';
 import { buildHazards, HARBOR_HAZARDS } from './hazards.js';
 import { createOutskirts, updateOutskirts } from './outskirts.js';
@@ -18,7 +19,7 @@ const baseParts = []; // fester Boden der Einzel-Arena, in der offenen Welt ausg
 const floorCache = {};
 export let footRingMat, aimArrow, aimLine;
 let rainGeo, rainCount = 420;
-let moonLight, warmAccent, coolAccent, moonBall, poles = [];
+let weather, hemiLight, moonLight, warmAccent, coolAccent, moonBall, poles = [];
 
 // Grafikspeicher freigeben (geteilte Geometrien ausgenommen)
 export function release(obj) {
@@ -152,6 +153,7 @@ function moveDoors() {
 // Aussehen je Arena: Hafenkulisse nur in Arena 1
 export function setArenaLook(layout) {
   const theme = layout ? layout.theme : null;
+  weather?.set(null);
   harborGroup.visible = !theme;
   dockGroup.visible = layout ? layout.docks : true;
   if (theme && !floorCache[theme.id]) floorCache[theme.id] = harborFloor(theme.floor, theme.line);
@@ -161,6 +163,13 @@ export function setArenaLook(layout) {
   scene.background.setHex(sky); scene.fog.color.setHex(sky);
   rainMesh.visible = theme ? theme.rain : true;
   setGate(false);
+}
+
+// Wetter und Licht über dem Arena-Aussehen
+export function setMood(kind) {
+  if (!weather) return;
+  weather.set(kind);
+  if (kind) rainMesh.visible = kind === 'storm';
 }
 
 // Offene Welt: Kulisse ausblenden, die nur zu einer einzelnen Arena passt
@@ -176,6 +185,7 @@ export function followFocus(x, z) {
   moonLight.position.set(x - 14, 28, z - 10); moonLight.target.position.set(x, 0, z);
   warmAccent.position.set(x + 13, 6.5, z + 11); coolAccent.position.set(x - 13, 6.5, z - 11);
   rainMesh.position.set(x, 0, z);
+  weather?.follow(x, z);
   updateOutskirts(x, z);
 }
 
@@ -252,7 +262,8 @@ export function initArena3D() {
   camera.position.set(0, 22, 20);
 
   // Lights
-  scene.add(new THREE.HemisphereLight(0x9fc0ee, 0x1a2236, 0.75));
+  hemiLight = new THREE.HemisphereLight(0x9fc0ee, 0x1a2236, 0.75);
+  scene.add(hemiLight);
 
   moonLight = new THREE.DirectionalLight(0xcfe4ff, 0.75);
   moonLight.position.set(-14, 28, -10);
@@ -335,6 +346,7 @@ export function initArena3D() {
   rain.frustumCulled = false;
   scene.add(rain);
   rainMesh = rain;
+  weather = createWeather(THREE, scene, { hemi: hemiLight, sun: moonLight, warm: warmAccent, cool: coolAccent });
 
   // Groups
   worldGroup = new THREE.Group();
@@ -456,6 +468,7 @@ export function buildArenaProps(layout = null, ox = 0, oz = 0, append = false) {
 }
 
 export function updateEnvironmentAmbient(rawDt) {
+  weather?.update(rawDt);
   const rp = rainGeo.attributes.position.array;
   for (let i = 0; i < rainCount; i++) {
     let y = rp[i * 6 + 1] - 20 * rawDt;

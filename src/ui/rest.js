@@ -4,7 +4,7 @@ import { getCharById, MARK_NAMES, ZONES } from '../data/universeData.js';
 import {
   save, levelUp, levelCost, MAX_LEVEL, slotsFor, nextSlotAt, markCount, storyChar,
   openZones, addMark, NEW_MARKS, INKS, INK_ZONES, saveRun, hpBonus, inkCost, change, sleepingCount, inkBlock } from '../progress.js';
-import { noteStory } from './storyUi.js';
+import { noteStory, restTalk, refreshArchiveButton, closeArchive } from './storyUi.js';
 import { syncMarks } from '../combat/marks.js';
 import { loadPlayerModel } from '../world/characterMesh.js';
 import { sfx, updateHud, showToast } from './hud.js';
@@ -17,8 +17,14 @@ let markZone = 'head';
 
 let tab = 'level', savedAt = '';
 
+const talk = () => {
+  const s = save();
+  restTalk(tab, { point: s.point, level: s.level, canLevel: s.level < MAX_LEVEL && s.res >= levelCost(s.level) });
+};
+
 function showTab(id) {
   tab = id;
+  talk();
   ['level', 'tattoo', 'mark', 'save'].forEach(t => {
     el(`restPanel-${t}`).classList.toggle('hidden', t !== id);
     el(`restTab-${t}`).classList.toggle('bg-amber-500', t === id);
@@ -32,6 +38,7 @@ export function openRest() {
   state.chargeStart = 0; state.aimHold = false; state.buffered = null;
   p.hp = p.maxHp; p.pool = p.maxPool;
   savedAt = '';
+  refreshArchiveButton();
   saveRun();
   render();
   showTab('level');
@@ -47,6 +54,7 @@ export function openRest() {
 }
 
 export function closeRest() {
+  closeArchive();
   state.story.res = save().res;
   saveRun();
   el('restOverlay').classList.add('hidden');
@@ -85,7 +93,7 @@ function render() {
   up.onclick = () => {
     if (!levelUp()) return;
     p.maxHp += 5; p.hp = p.maxHp; saveRun();
-    sfx.levelUp(); render();
+    sfx.levelUp(); render(); talk();
   };
   const next = nextSlotAt(s.level), unlock = Object.values(INKS).find(i => i.level > s.level);
   el('restNext').textContent = [`Jedes Level: +5 Leben (jetzt +${hpBonus(s.level)})`,
