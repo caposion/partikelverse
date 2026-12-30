@@ -83,16 +83,18 @@ export function addMark(zone, m) {
 }
 
 // ---------- Tätowierer (bis zum Tod) ----------
-export const TATTOOS = [
-  { id: 'spiral', level: 6, title: 'Spiral-Mal (Arm)', desc: '+35% Reichweite & +25% Schaden · Preis: -30% Block/Parade-Fenster.',
-    apply: p => { p.mods.rangeMult += 0.35; p.mods.damageMult += 0.25; p.mods.blockMult *= 0.7; p.runMarks.arms = 'spiral'; p.mods.badges.push('Spiral-Mal'); } },
-  { id: 'riss', level: 8, title: 'Riss-Narbe (Hochdruck-Düse)', desc: '+32% Schaden & +50% Rückstoß · Preis: +25% Verpuffung im ÜBERZUG.',
-    apply: p => { p.mods.damageMult += 0.32; p.mods.kbMult += 0.5; p.mods.ventMult += 0.25; p.runMarks.arms = 'riss'; p.mods.badges.push('Riss-Narbe'); } },
-  { id: 'wabe', level: 4, title: 'Waben-Mal (Brust)', desc: '-30% Partikelkosten · Preis: +0.25s Umschalt-Verzögerung.',
-    apply: p => { p.mods.costMult *= 0.7; p.mods.stanceDelayAdd += 0.25; p.runMarks.chest = 'wabe'; p.mods.badges.push('Waben-Mal'); } },
-  { id: 'leit', level: 2, title: 'Leit-Mal (Beine)', desc: '-40% Dash-Cooldown & sofortiger Wechsel · Preis: +20% Schaden kurz nach Dash.',
-    apply: p => { p.mods.dashCdMult *= 0.6; p.mods.stanceDelayAdd = -0.5; p.mods.vulnAfterDash = true; p.runMarks.legs = 'leit'; p.mods.badges.push('Leit-Mal'); } }
-];
+// Keine Zahlenboni: ein Zeichen ändert nur, WAS ein Körperteil kann. Stärker wird man über Level.
+export const INK_ZONES = {
+  legs: 'Beine', rightArm: 'Rechter Arm', leftArm: 'Linker Arm', chest: 'Brust'
+};
+const LIMBS = ['legs', 'rightArm', 'leftArm'];
+export const INKS = {
+  spiral: { title: 'Spiral', level: 2, zones: LIMBS },
+  impuls: { title: 'Impuls', level: 4, zones: LIMBS },
+  leit: { title: 'Leit', level: 6, zones: LIMBS },
+  waben: { title: 'Waben', level: 8, zones: LIMBS },
+  ring: { title: 'Ring', level: 10, zones: ['chest'] }
+};
 
 // ---------- Lauf-Stand am Ruheort ----------
 export function saveRun() {
@@ -100,9 +102,9 @@ export function saveRun() {
   if (!st) return;
   change(s => {
     s.run = {
-      stage: p.stage, streak: st.streak, mods: JSON.parse(JSON.stringify(p.mods)), runMarks: { ...p.runMarks },
+      stage: p.stage, streak: st.streak, mods: JSON.parse(JSON.stringify(p.mods)), runMarks: { ...p.runMarks }, ink: { ...p.ink },
       maxPool: p.maxPool, hpExtra: p.maxHp - state.currentEval.hp - hpBonus(s.level),
-      tattoos: [...st.tattoos], tattooedAt: st.tattooedAt, memory: { ...p.memory }
+      tattooedAt: st.tattooedAt, memory: { ...p.memory }
     };
   });
 }
