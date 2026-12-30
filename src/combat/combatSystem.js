@@ -16,6 +16,7 @@ import { showStageBanner, showToast } from '../ui/hud.js';
 import { buildCharacterMesh } from '../world/characterMesh.js';
 import { sfx, spawnFct, flashActionEl, showEndScreen } from '../ui/hud.js';
 import { note } from './memory.js';
+import { resetWege, updateWege, onParry, onSwing, onConstructReturn, wegeRange } from './wege.js';
 import { groundY, applyHeight, coverTop } from '../world/terrain.js';
 import { ROUTES, legsType, armType, legRoute, armRoute, updateRouting, resetRouting, inSmoke, smokeWall } from './routing.js';
 import { initEnemyAI, updateEnemyAI, updateIcons, resolveHit, stun } from './ai.js';
@@ -95,6 +96,7 @@ export function spawnSteamCloud(x, z, radius = 2.8) {
 }
 
 export function resetDynamicEntities() {
+  resetWege();
   clearGroup(dynamicGroup);
   state.projectiles = []; state.constructs = []; state.clouds = []; state.fusion = null; state.player.symCd = 0;
   state.particles = []; state.enemies = []; state.decals = []; state.arcLines = []; state.motes = [];
@@ -644,6 +646,7 @@ export function damagePlayer(dmg, skipParry = false, source = null, unblockable 
     spawnFct('PARADE!', player.x, 2.8, player.z, '#38bdf8', 19);
     spawnBurst(player.x, 1.2, player.z, 0x38bdf8, 16, 7.5, 0.42, 2.5);
     if (source && source.ai) { stun(source, 1.6); source.openT = 4; }
+    onParry();
     return 'parry';
   }
   let mult = (player.postDashVuln > 0 ? 1.2 : 1.0) * (player.mods.hitTaken || 1);
@@ -702,7 +705,7 @@ export function doLmbAttack(heavy = false) {
 
   const stageDmgMult = player.stage === 1 ? 0.78 : player.stage === 2 ? 1.0 : player.stage === 3 ? 1.15 : 1.30;
   const stageRangeMult = player.stage === 1 ? 0.80 : player.stage === 4 ? 1.15 : 1.0;
-  const baseRange = st.range * stageRangeMult * player.mods.rangeMult * (heavy ? 1.15 : 1);
+  const baseRange = st.range * stageRangeMult * player.mods.rangeMult * (heavy ? 1.15 : 1) * wegeRange();
   const baseDmg = (weakFallback ? 9 : st.dmg) * stageDmgMult * player.mods.damageMult * (heavy ? player.mods.heavyMult : finisher ? player.mods.finisherMult : 1);
   if (heavy) { state.shakeIntensity = Math.max(state.shakeIntensity, 0.4); spawnFct('WUCHT!', player.x, 2.7, player.z, '#ffb347', 15); }
   // Im Kern schlägt nur die Waffe: kein Element, keine Elementreaktion der Welt
@@ -718,7 +721,9 @@ export function doLmbAttack(heavy = false) {
   }
   const densDmg = tier === 'low' ? 0.8 : tier === 'high' ? (beam ? 1.1 : 1.15) : 1;
 
-  const hue = pure ? 0xdbe3ee : coated ? currentEval.accentHex : currentEval.colorHex;
+  const frostPath = currentEval.raw.path === 1 && !(currentEval.raw.gen >= 2);
+  const gen2 = currentEval.raw.gen >= 2, coatHex = gen2 ? currentEval.colorHex : currentEval.accentHex;
+  const hue = pure ? 0xdbe3ee : coated ? coatHex : currentEval.colorHex;
   if (beam) drawBeam(beamLen, hue);
   else {
     slashTrail(player.x, player.z, player.angle, baseRange, hue);
@@ -730,7 +735,7 @@ export function doLmbAttack(heavy = false) {
     }
   }
   if (heavy && tier === 'low' && !pure) spawnVeil(player.x + dirX * 2.6, player.z + dirZ * 2.6);
-  if (coated) spawnDecal(player.x + dirX * 2.4, player.z + dirZ * 2.4, 1.3, elem === 'fire' ? 0xea580c : currentEval.accentHex, 1.2);
+  if (coated) spawnDecal(player.x + dirX * 2.4, player.z + dirZ * 2.4, 1.3, elem === 'fire' ? 0xea580c : coatHex, 1.2);
 
   const hasRing = player.runMarks.chest === 'ring' || player.ink?.chest === 'ring';
   if (hasRing) {
@@ -759,7 +764,7 @@ export function doLmbAttack(heavy = false) {
         spawnFct('LAG 0,5s!', en.x, 2.9, en.z, '#c084fc', 14);
       }
       hitEnemies.push(en);
-      const dmgKind = pure ? 'normal' : (elem === 'frost' || currentEval.raw.path === 1) ? 'frost' : elem;
+      const dmgKind = pure ? 'normal' : (elem === 'frost' || frostPath) ? 'frost' : elem;
       const kb = (elem === 'water' || player.runMarks.arms === 'riss' ? 6.5 : pure ? 4.5 : 3.0) * player.mods.kbMult;
       if (en.dome && heavy && ++en.domeHits >= 3) breakDome(en);
       const res = resolveHit(en, heavy);
@@ -804,14 +809,16 @@ export function doLmbAttack(heavy = false) {
     });
   }
 
+  onSwing(wegeApi(), { hits: hitEnemies.filter(en => state.enemies.includes(en)), heavy, finisher, dmg: baseDmg });
+
   state.covers.forEach(c => {
     if (!c.alive || c === player.perch) return;
     const dx = c.x - player.x, dz = c.z - player.z, d = Math.hypot(dx, dz);
     if (d <= baseRange + Math.max(c.w, c.d) * 0.55 && (dx * dirX + dz * dirZ) / (d || 1) >= 0.4) {
-      damageCover(c, baseDmg, !pure && (currentEval.raw.path === 1 || elem === 'frost'));
+      damageCover(c, baseDmg, !pure && (frostPath || elem === 'frost'));
     }
   });
-  if (beamCover) damageCover(beamCover, baseDmg, !pure && (currentEval.raw.path === 1 || elem === 'frost'));
+  if (beamCover) damageCover(beamCover, baseDmg, !pure && (frostPath || elem === 'frost'));
   const probes = beam ? [2.1, beamLen * 0.6, beamLen] : [2.1];
   state.puddles.forEach(p => {
     if (probes.some(l => Math.hypot(player.x + dirX * l - p.x, player.z + dirZ * l - p.z) < p.r)) {
@@ -827,6 +834,14 @@ export function doLmbAttack(heavy = false) {
       triggerTransformer(tf, currentEval.raw.archetype === 'mind');
     }
   });
+}
+
+function wegeApi() {
+  return {
+    ...routeApi(), breakDome, damage: damageEnemy,
+    arc: (x1, z1, x2, z2, color) => spawnArcLine(x1, 1.2, z1, x2, 1.2, z2, color, 0.22),
+    switchTech: (x, z) => state.transformers.forEach(tf => { if (Math.hypot(tf.x - x, tf.z - z) < 4) triggerTransformer(tf, true); })
+  };
 }
 
 function drawBeam(len, color) {
@@ -1189,6 +1204,8 @@ export function updateCombatStep(dt) {
     else { p.mat.color.setHex(0x0c4a6e); p.mat.emissive.setHex(0x082f49); }
   });
 
+  updateWege(dt, wegeApi());
+
   // Constructs & Faden-Spannung
   state.tetherLines.forEach(l => { scene.remove(l); l.geometry.dispose(); });
   state.tetherLines = [];
@@ -1224,6 +1241,7 @@ export function updateCombatStep(dt) {
       if (d < 1.1) {
         dynamicGroup.remove(c.mesh); state.constructs.splice(i, 1);
         player.pool = Math.min(poolCap(), player.pool + (c.bound || 0));
+        onConstructReturn(wegeApi());
         spawnBurst(player.x, 1.2, player.z, currentEval.colorHex, 5, 2.5, 0.25, 1);
         continue;
       }
