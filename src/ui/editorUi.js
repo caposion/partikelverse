@@ -14,7 +14,7 @@ import { sfx, showToast, renderCharCards } from './hud.js';
 
 let draft = null;
 let focusedZone = 'rightArm';
-let particlePts = [];
+let particlePts = [], revealAt = 0;
 let callbacks = { onStartGame: null, onReturnMenu: null };
 
 // Großer Zahlenraum: derselbe Seed zweimal ist praktisch ausgeschlossen
@@ -32,7 +32,7 @@ function createBlankDraft() {
     t2: 'metall',
     mastery: MASTERIES[0],
     density: 55,
-    gen: 2,
+    gen: 3,
     seed: newSeed(),
     mass: 52,
     age: 29,
@@ -146,6 +146,14 @@ function renderStep1() {
 function renderStep2() {
   const ev = evaluateChar(draft);
   particlePts = [];
+  // Aha-Moment: erst die gewohnte Farbe, dann flammt die seltene auf
+  revealAt = ev.special ? Date.now() + 1400 : 0;
+  if (ev.special) setTimeout(() => {
+    if (state.gameState !== 'editor' || state.editorStep !== 2 || evaluateChar(draft).dnaCode !== ev.dnaCode) return;
+    particlePts = []; sfx.levelUp(); showToast(`✦ Seltene Farbe: ${ev.special.name}`);
+    document.getElementById('edRevForm').style.color = ev.special ? ev.special.base : ev.css1;
+    document.getElementById('edSwatch1').style.background = ev.css1;
+  }, 1400);
   document.getElementById('edRevForm').textContent = ev.formName;
   document.getElementById('edRevForm').style.color = ev.css1;
   document.getElementById('edRevBind').textContent = ev.bindType;
@@ -154,7 +162,7 @@ function renderStep2() {
     ? `⚡ Evolutions-Abweichung! Effektive Dichte kippte auf ${ev.effectiveDensity}% → ${ev.formName}.`
     : `Stabile Ausprägung bei effektiver Dichte ${ev.effectiveDensity}% (${ev.formName}).`;
   document.getElementById('edRevQuirk').textContent = ev.quirk;
-  document.getElementById('edSwatch1').style.background = ev.css1;
+  document.getElementById('edSwatch1').style.background = ev.special ? ev.special.base : ev.css1;
   document.getElementById('edSwatch2').style.background = ev.css2;
 }
 
@@ -346,7 +354,7 @@ export function tickEditorParticleCanvas() {
       vx: Math.cos(a) * (0.45 + Math.random()),
       vy: ev.bindType === 'Gasförmig' ? -(0.6 + Math.random()) : Math.sin(a) * (0.45 + Math.random()),
       life: 0, max: 55 + Math.random() * 65, sz: 2.6 + Math.random() * 4.2,
-      col: Math.random() < 0.65 ? ev.css1 : ev.css2
+      col: Math.random() < 0.65 ? (ev.special && Date.now() < revealAt ? ev.special.base : ev.css1) : ev.css2
     });
   }
 
