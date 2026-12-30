@@ -256,6 +256,20 @@ export function buildBrows(head, thick = 1) {
   return m;
 }
 
+// Striche auf der Haut: jede Linie ist eine Liste aus [Winkel, Höhe, halbe Breite]
+export function buildStripes(head, lines, lift = 0.0046) {
+  const m = builder();
+  for (const line of lines) {
+    const pts = [];
+    for (let i = 0; i < line.length - 1; i++) for (let k = 0; k < 8; k++) pts.push(line[i].map((v, n) => v + (line[i + 1][n] - v) * k / 8));
+    pts.push(line[line.length - 1]);
+    const rows = [1, -1].map(side => pts.map(([az, y, w]) => point(head, az, elevationAt(head, az, y + side * w), lift)));
+    // beide Blickrichtungen, die Fläche ist doppelseitig
+    quadGrid(m, rows, false);
+  }
+  return m;
+}
+
 export function buildBeard(head, style) {
   const m = builder();
   if (style === 'ohne') return m;

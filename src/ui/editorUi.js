@@ -1,4 +1,5 @@
 import { loadSave, slotsFor, markCount } from '../progress.js';
+import { OUTFITS, ACCESSORIES, PATTERNS, BROWS, SCRATCHES, PAINTS } from '../data/appearance.js';
 import { state } from '../state.js';
 import {
   ARCHETYPES, PATHS, TALENTS, MASTERIES, ZONES, MARK_NAMES,
@@ -105,6 +106,9 @@ function setEditorStep(step) {
     shell.classList.add('max-w-4xl', 'glass-strong', 'border-slate-600/50');
     shell.classList.remove('max-w-6xl', 'bg-transparent', 'border-transparent', 'shadow-none');
   }
+
+  overlay.classList.toggle('lk', step === 4);
+  if (step === 4) { state.menuOrbit = 0.35; state.lookFocus = lookTab === 'hair' || lookTab === 'face' ? 'head' : 'body'; }
 
   [1, 2, 3, 4].forEach(n => {
     document.getElementById(`edStep${n}`).classList.toggle('hidden', n !== step);
@@ -251,7 +255,6 @@ function renderStep4() {
   document.getElementById('edFinSub').textContent = `${ARCHETYPES[draft.archetype].name} · Weg ${draft.path}: ${PATHS[draft.path].name} · ${ev.formName} (${ev.bindType})`;
   document.getElementById('edFinSub').style.color = ev.css1;
   document.getElementById('edFinQuirk').textContent = `✦ 20%-Eigenart: ${ev.quirk}`;
-  document.getElementById('edFinSub').textContent += ` · Skin: ${state.player.model.skinTitle}`;
 
   renderLook();
 
@@ -305,45 +308,89 @@ function renderStep4() {
     `)
   ].join('');
 
-  highlightPreviewStage(3);
+  // Stufe 1: keine Waffe und keine Aura verdecken die Kleidung
+  highlightPreviewStage(1);
 }
 
-const LOOK_SELECTS = [
-  ['hair', 'Frisur', HAIR_STYLES], ['beard', 'Bart', BEARD_STYLES], ['head', 'Kopfbedeckung', HEADGEAR],
-  ['top', 'Oberteil', [['langarm', 'Langarm'], ['shirt', 'Shirt'], ['weste', 'Weste'], ['haut', 'Ohne']]],
-  ['pants', 'Hose', [['lang', 'Lang'], ['kurz', 'Kurz']]],
-  ['boots', 'Stiefel', [['0.09', 'Schuhe'], ['0.3', 'Stiefel'], ['0.5', 'Hoch']]],
-  ['gloves', 'Handschuhe', [['ja', 'Ja'], ['nein', 'Nein']]]
+const HAIRS = HAIR_STYLES, BOOTS = [['0.09', 'Schuhe'], ['0.3', 'Stiefel'], ['0.5', 'Hohe Stiefel']];
+const SKINS = ['#f2c7a5', '#e8ad80', '#c98d68', '#9a6444', '#6e4530', '#4a2e22'];
+const HAIRCOLORS = ['#241c22', '#5a3520', '#9a5a28', '#d8b56a', '#c2471c', '#d8d4d0', '#1d4f66', '#5b3a86'];
+const CLOTHCOLORS = ['#2f3440', '#55503f', '#14586e', '#2e2744', '#7c3a2e', '#44627a', '#3f5a34', '#c9a24a', '#c4c2bd', '#1b191f'];
+const EYECOLORS = ['#3b2418', '#2a6f9e', '#3f7a4a', '#8a8f98', '#e0a020', '#b83a3a'];
+const PAINTCOLORS = ['#b8342a', '#1b191f', '#e8e4da', '#2fb5c4', '#d7a21f', '#6d4aa8'];
+// Jeder Reiter: [Art, Schlüssel, Beschriftung, Auswahl]
+const TABS = [
+  ['hair', 'Haare', [['pick', 'hair', 'Frisur', HAIRS], ['color', 'hairColor', 'Haarfarbe', HAIRCOLORS], ['pick', 'beard', 'Bart', BEARD_STYLES], ['pick', 'head', 'Kopfbedeckung', HEADGEAR]]],
+  ['face', 'Gesicht', [['color', 'skin', 'Haut', SKINS], ['color', 'eyeColor', 'Augen', EYECOLORS], ['pick', 'brows', 'Brauen', BROWS], ['pick', 'scratch', 'Kratzer (nur Optik)', SCRATCHES], ['pick', 'paint', 'Bemalung', PAINTS], ['color', 'paintColor', 'Farbe der Bemalung', PAINTCOLORS]]],
+  ['clothes', 'Kleidung', [['pick', 'outfit', 'Überwurf', OUTFITS], ['pick', 'top', 'Oberteil', [['langarm', 'Langarm'], ['shirt', 'Shirt'], ['weste', 'Ärmellos'], ['haut', 'Ohne']]], ['color', 'topColor', 'Farbe Oberteil', CLOTHCOLORS], ['pick', 'pants', 'Hose', [['lang', 'Lang'], ['kurz', 'Kurz']]], ['color', 'pantsColor', 'Farbe Hose', CLOTHCOLORS], ['pick', 'boots', 'Schuhwerk', BOOTS], ['pick', 'gloves', 'Handschuhe', [['ja', 'Ja'], ['nein', 'Nein']]]]],
+  ['pattern', 'Muster', [['pick', 'pattern', 'Stoff', PATTERNS], ['color', 'color2', 'Zweite Farbe', CLOTHCOLORS]]],
+  ['gear', 'Zubehör', [['multi', 'acc', 'Mehrere möglich', ACCESSORIES]]],
+  ['body', 'Körper', [['slider', 'height', 'Größe', 0.9, 1.1], ['slider', 'shoulders', 'Schultern', 0.82, 1.25], ['slider', 'chest', 'Brust', 0.82, 1.3], ['slider', 'waist', 'Taille', 0.78, 1.35], ['slider', 'hips', 'Hüfte', 0.85, 1.2], ['slider', 'arms', 'Arme', 0.75, 1.45], ['slider', 'legs', 'Beine', 0.8, 1.3]]],
+  ['info', 'Info', []]
 ];
-const LOOK_COLORS = [['skin', 'Haut'], ['hairColor', 'Haare'], ['topColor', 'Oberteil'], ['pantsColor', 'Hose']];
-const LOOK_SLIDERS = [['height', 'Größe', 0.9, 1.1], ['shoulders', 'Schultern', 0.82, 1.25], ['chest', 'Brust', 0.82, 1.3],
-  ['waist', 'Taille', 0.78, 1.35], ['hips', 'Hüfte', 0.85, 1.2], ['arms', 'Arme', 0.75, 1.45], ['legs', 'Beine', 0.8, 1.3]];
+let lookTab = 'clothes';
+
+const attr = v => String(v || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+
+// Speichern, Figur neu aufbauen, Reiter auffrischen
+function applyLook(key, value) {
+  draft.appearance = { ...(draft.appearance || {}), [key]: value };
+  const stage = state.player.stage;
+  saveDraftToStorage(false);
+  state.currentEval = evaluateChar(draft);
+  loadPlayerModel(state.currentEval);
+  highlightPreviewStage(stage);
+  renderLook();
+}
 
 function renderLook() {
   const a = { pants: 'lang', ...state.player.model.appearance };
+  const tabs = document.getElementById('lkTabs');
+  tabs.innerHTML = TABS.map(([id, label]) => `<button data-tab="${id}" class="lk-tab ${id === lookTab ? 'on' : ''}">${label}</button>`).join('');
+  tabs.querySelectorAll('[data-tab]').forEach(b => {
+    b.onclick = () => { lookTab = b.dataset.tab; state.lookFocus = lookTab === 'hair' || lookTab === 'face' ? 'head' : 'body'; sfx.ui(); renderLook(); };
+  });
   const box = document.getElementById('edFinLook');
-  const field = 'bg-slate-950 border border-slate-700 rounded-lg px-1.5 py-1 text-[11px] font-bold text-white w-full';
-  box.innerHTML = `
-    <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5">${LOOK_SELECTS.map(([key, label, list]) => `
-      <label class="text-slate-400 font-bold">${label}<select data-look="${key}" class="${field}">${list.map(([v, t]) =>
-        `<option value="${v}" ${String(a[key]) === String(v) ? 'selected' : ''}>${t}</option>`).join('')}</select></label>`).join('')}
-    </div>
-    <div class="flex flex-wrap gap-3">${LOOK_COLORS.map(([key, label]) => `
-      <label class="flex items-center gap-1.5 text-slate-300 font-bold"><input type="color" data-look="${key}" value="${a[key]}" class="w-8 h-7 bg-transparent cursor-pointer">${label}</label>`).join('')}
-    </div>
-    <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-3 gap-y-1">${LOOK_SLIDERS.map(([key, label, min, max]) => `
-      <label class="flex items-center gap-2 text-slate-400 font-bold"><span class="w-16 shrink-0">${label}</span><input type="range" data-look="${key}" min="${min}" max="${max}" step="0.01" value="${a[key]}"></label>`).join('')}
-    </div>`;
-  box.querySelectorAll('[data-look]').forEach(el => {
+  box.classList.toggle('hidden', lookTab === 'info');
+  document.getElementById('lkInfo').classList.toggle('hidden', lookTab !== 'info');
+
+  const chip = (key, v, t, on) => `<button class="lk-chip ${on ? 'on' : ''}" data-look="${key}" data-value="${v}">${t}</button>`;
+  const row = ([kind, key, label, x, y]) => {
+    if (kind === 'slider') return `<label class="lk-slider"><span>${label}</span><input type="range" data-slide="${key}" min="${x}" max="${y}" step="0.01" value="${a[key]}"></label>`;
+    let inner;
+    if (kind === 'color') inner = x.map(c => `<button class="lk-swatch ${String(a[key]).toLowerCase() === c ? 'on' : ''}" style="background:${c}" data-look="${key}" data-value="${c}" aria-label="${c}"></button>`).join('')
+      + `<input type="color" class="lk-own" data-slide="${key}" value="${a[key]}" aria-label="Eigene Farbe">`;
+    else inner = x.map(item => {
+      const [v, t] = Array.isArray(item) ? item : [item, item];
+      return chip(key, v, t, kind === 'multi' ? (a[key] || []).includes(v) : String(a[key]) === String(v));
+    }).join('');
+    return `<div class="lk-row"><div class="lk-label">${label}</div><div class="lk-chips">${inner}</div></div>`;
+  };
+  const names = lookTab === 'body' ? `<div class="lk-names">${[['name', 'Name'], ['nick', 'Spitzname']].map(([key, label]) =>
+    `<label>${label}<input type="text" maxlength="28" data-rename="${key}" value="${attr(draft[key])}"></label>`).join('')}</div>` : '';
+  box.innerHTML = names + (TABS.find(t => t[0] === lookTab)[2] || []).map(row).join('');
+
+  // Umbenennen ändert nur die Anzeige: das Aussehen bleibt am ursprünglichen Namen hängen
+  box.querySelectorAll('[data-rename]').forEach(el => {
     el.onchange = () => {
-      const key = el.dataset.look;
-      draft.appearance = { ...(draft.appearance || {}), [key]: el.type === 'range' || key === 'boots' ? Number(el.value) : el.value };
-      const stage = state.player.stage;
+      const key = el.dataset.rename, value = el.value.trim();
+      if (draft.lookName === undefined) { draft.lookName = draft.name; draft.lookNick = draft.nick || ''; }
+      draft[key] = key === 'name' ? value || 'Unikat' : value;
+      el.value = draft[key];
       saveDraftToStorage(false);
       state.currentEval = evaluateChar(draft);
-      loadPlayerModel(state.currentEval);
-      highlightPreviewStage(stage);
+      document.getElementById('edFinName').textContent = `${draft.name}${draft.nick ? ` „${draft.nick}“` : ''}`;
     };
+  });
+  box.querySelectorAll('[data-look]').forEach(el => {
+    el.onclick = () => {
+      const key = el.dataset.look, v = el.dataset.value;
+      if (key === 'acc') applyLook(key, a.acc.includes(v) ? a.acc.filter(e => e !== v) : [...a.acc, v]);
+      else applyLook(key, key === 'boots' ? Number(v) : v);
+    };
+  });
+  box.querySelectorAll('[data-slide]').forEach(el => {
+    el.onchange = () => applyLook(el.dataset.slide, el.type === 'range' ? Number(el.value) : el.value);
   });
 }
 
@@ -481,6 +528,11 @@ export function initEditorUi(cbs) {
   };
 
   // Step 4 controls
+  const stage = document.getElementById('lkStage');
+  let dragX = null;
+  stage.onpointerdown = e => { if (e.target.closest('button')) return; dragX = e.clientX; stage.setPointerCapture?.(e.pointerId); };
+  stage.onpointermove = e => { if (dragX === null) return; state.menuOrbit += (e.clientX - dragX) * 0.012; dragX = e.clientX; };
+  stage.onpointerup = stage.onpointercancel = () => { dragX = null; };
   document.querySelectorAll('.fin-st-btn').forEach(b => {
     b.onclick = () => { sfx.ui(); highlightPreviewStage(Number(b.dataset.prevst)); };
   });

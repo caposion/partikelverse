@@ -45,24 +45,26 @@ function covers(zone) {
 let openZone = 'legs';
 
 // price = { cost, res } in der Story, sonst kostenlos
-export function renderInkPicker(box, level, onPick, price = null) {
+export function renderInkPicker(box, level, onPick, price = null, block = () => '') {
+  const open = Object.keys(INK_ZONES).filter(z => !block(z));
+  if (block(openZone) && open.length) openZone = open[0];
   const own = state.player.ink || {};
   const poor = price && price.res < price.cost;
   const zones = Object.entries(INK_ZONES).map(([z, label]) => `
-    <button data-zone="${z}" class="rounded-lg px-2 py-1.5 text-left border ${z === openZone ? 'bg-amber-500/25 border-amber-300' : 'bg-slate-900/80 border-slate-700'}">
+    <button data-zone="${z}" style="opacity:${block(z) ? 0.5 : 1}" class="rounded-lg px-2 py-1.5 text-left border ${z === openZone ? 'bg-amber-500/25 border-amber-300' : 'bg-slate-900/80 border-slate-700'}">
       <div class="text-[11px] font-black text-white">${label}</div>
-      <div class="text-[10px] text-amber-300">${current(z)}${own[z] ? ' · ' + INKS[own[z]].title : ''}</div>
+      <div class="text-[10px] text-amber-300">${current(z)}${own[z] ? ' · ' + INKS[own[z]].title : ''}${block(z) ? ' · ' + block(z) : ''}</div>
     </button>`).join('');
 
   const hidden = covers(openZone);
-  const note = [price ? `Kostet ✦ ${price.cost}${poor ? ` (du hast ✦ ${price.res})` : ''}. Jedes weitere Tattoo in diesem Leben wird teurer.` : '',
+  const note = [block(openZone) ? 'Noch kein Körperteil frei: Der Tätowierer ändert nur Male, die du schon ausprobiert hast.' : '', price ? `Kostet ✦ ${price.cost}${poor ? ` (du hast ✦ ${price.res})` : ''}. Jedes weitere Tattoo in diesem Leben wird teurer.` : '',
     hidden ? `Überdeckt: ${hidden}. Es wirkt dann nicht mehr, bis du stirbst.` : ''].filter(Boolean).join(' ');
 
   const marks = Object.entries(INKS).filter(([, ink]) => ink.zones.includes(openZone)).map(([id, ink]) => {
     const a = ability(openZone, id), locked = ink.level > level, has = own[openZone] === id;
     // Nichts verschwenden: was das Körperteil gerade schon kann, lässt sich nicht stechen
     const same = !has && ability(openZone, own[openZone])?.name === a.name;
-    const off = locked || has || same || poor;
+    const off = locked || has || same || poor || !!block(openZone);
     return `
     <button data-ink="${id}" ${off ? 'disabled' : ''} style="opacity:${off ? 0.5 : 1}" class="text-left rounded-xl p-2.5 bg-slate-900/90 border border-amber-500/40 hover:border-amber-300 transition">
       <div class="text-xs font-black text-white">${ink.title} → ${a.name}${has ? ' (gestochen)' : ''}${same ? ' (kannst du schon)' : ''}${locked ? ` · ab Level ${ink.level}` : ''}</div>
@@ -77,7 +79,7 @@ export function renderInkPicker(box, level, onPick, price = null) {
   box.querySelectorAll('[data-ink]').forEach(b => {
     b.onclick = () => {
       const ink = INKS[b.dataset.ink];
-      if (b.disabled || ink.level > level || state.player.ink?.[openZone] === b.dataset.ink) return;
+      if (b.disabled || block(openZone) || ink.level > level || state.player.ink?.[openZone] === b.dataset.ink) return;
       onPick(openZone, b.dataset.ink);
     };
   });

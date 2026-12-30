@@ -3,14 +3,16 @@ import { state } from '../state.js';
 import { getCharById, MARK_NAMES, ZONES } from '../data/universeData.js';
 import {
   save, levelUp, levelCost, MAX_LEVEL, slotsFor, nextSlotAt, markCount, storyChar,
-  openZones, addMark, NEW_MARKS, INKS, INK_ZONES, saveRun, hpBonus, inkCost, change, sleepingCount } from '../progress.js';
+  openZones, addMark, NEW_MARKS, INKS, INK_ZONES, saveRun, hpBonus, inkCost, change, sleepingCount, inkBlock } from '../progress.js';
 import { syncMarks } from '../combat/marks.js';
 import { loadPlayerModel } from '../world/characterMesh.js';
 import { sfx, updateHud, showToast } from './hud.js';
 import { renderInkPicker, setInk } from './inkPicker.js';
+import { HELPER } from '../combat/strikeMarks.js';
 import { syncStageVisuals } from '../combat/evolution.js';
 
 const el = id => document.getElementById(id);
+let markZone = 'head';
 
 let tab = 'level', savedAt = '';
 
@@ -101,18 +103,26 @@ function render() {
       setInk(p, zone, mark); st.tattooedAt = s.point; st.inkCount = (st.inkCount || 0) + 1;
       refreshBody(); saveRun();
       sfx.parry(); showToast(`Gestochen: ${INKS[mark].title} (${INK_ZONES[zone]})`); render();
-    }, { cost, res: s.res });
+    }, { cost, res: s.res }, zone => inkBlock(ch, zone));
   }
 
-  const zones = openZones(ch);
+  // Eine alte Tätowierung würde das neue Mal verdecken
+  const zones = openZones(ch).filter(z => !p.ink?.[z === 'torso' ? 'chest' : z]);
   el('restMarkNone').textContent = zones.length ? '' : used >= slots
     ? (nextSlotAt(s.level) ? `Alle Plätze belegt. Der nächste kommt mit Level ${nextSlotAt(s.level)}.` : 'Alle Plätze belegt.')
     : 'Keine freie Körperstelle mehr.';
   // Punkt am Reiter: hier gibt es gerade etwas zu tun
-  const todo = { level: !up.disabled, tattoo: !used2 && free && s.res >= inkCost(st.inkCount || 0), mark: zones.length > 0, save: false };
+  const todo = { level: !up.disabled, tattoo: !used2 && free && Object.keys(INK_ZONES).some(z => !inkBlock(ch, z)) && s.res >= inkCost(st.inkCount || 0), mark: zones.length > 0, save: false };
   const names = { level: 'Aufsteigen', tattoo: 'Tätowieren', mark: 'Male', save: 'Speichern' };
   Object.keys(names).forEach(t => { el(`restTab-${t}`).textContent = todo[t] ? `${names[t]} •` : names[t]; });
-  el('restMarks').innerHTML = zones.flatMap(z => NEW_MARKS[z].map(([m, label]) => card(`${z}:${m}`, `${ZONES[z]}: ${MARK_NAMES[m]}`, label))).join('');
+  // Erst das Körperteil, dann das Mal
+  if (!zones.includes(markZone)) markZone = zones[0];
+  const chips = zones.map(z => `<button data-markzone="${z}" class="rounded-lg px-2 py-1.5 text-[11px] font-black text-white border ${z === markZone ? 'bg-amber-500/25 border-amber-300' : 'bg-slate-900/80 border-slate-700'}">${ZONES[z]}</button>`).join('');
+  const hint = markZone === 'leftArm' && ch.gen >= 4 ? '<div class="text-[10.5px] text-amber-200">Mit einem Mal am linken Arm kostet Blocken nicht mehr 20 % weniger.</div>' : '';
+  const label = (z, m, text) => (z === 'leftArm' && ch.gen >= 4 && HELPER[m] ? `${HELPER[m][1]} (ab Stufe 2)` : text);
+  el('restMarks').innerHTML = !zones.length ? '' : `<div class="flex flex-wrap gap-1">${chips}</div>${hint}`
+    + NEW_MARKS[markZone].map(([m, text]) => card(`${markZone}:${m}`, `${ZONES[markZone]}: ${MARK_NAMES[m]}`, label(markZone, m, text))).join('');
+  el('restMarks').querySelectorAll('[data-markzone]').forEach(b => { b.onclick = () => { markZone = b.dataset.markzone; sfx.ui(); render(); }; });
   el('restMarks').querySelectorAll('[data-pick]').forEach(b => {
     b.onclick = () => {
       const [z, m] = b.dataset.pick.split(':');

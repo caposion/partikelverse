@@ -100,22 +100,28 @@ export function wakeMarks(ch, streak) {
 }
 
 export const NEW_MARKS = {
+  head: [['riss', 'Du siehst brüchige Deckungen'], ['lichtenberg', 'Du siehst, welche Gegner zusammen angreifen'], ['spiral', 'Du siehst die Flugbahnen von Geschossen'], ['ring', 'Pfeile zeigen Gegner außerhalb des Bildes'], ['wabe', 'Du siehst nutzbare Fässer und Öl'], ['leit', 'Deine Konstrukte markieren Gegner in ihrer Nähe']],
   rightArm: [['riss', 'Riss-Narbe (Druck & Rückstoß)'], ['spiral', 'Spiral-Mal (Reichweite, weniger Block)'], ['lichtenberg', 'Lichtenberg-Narbe (Ketten-Fäden)']],
+  leftArm: ['riss', 'lichtenberg', 'spiral', 'ring', 'wabe', 'leit'].map(m => [m, 'Helfer am linken Arm (ab Stufe 2)']),
   torso: [['ring', 'Ring-Mal (360°-Wellen)'], ['wabe', 'Waben-Mal (günstiger, träger Wechsel)']],
   legs: [['leit', 'Leit-Mal (schneller Dash, empfindlicher)']]
 };
 const SLOT = { rightArm: 'arms', torso: 'chest', legs: 'legs' };
 
+// Kopf und linker Arm wirken erst bei neueren Figuren (Kopf ab gen 3, linker Arm ab gen 3)
+const usable = (ch, z) => (z !== 'head' && z !== 'leftArm') || ch.gen >= 3;
+
 export function openZones(ch) {
   const zones = storyChar(ch).zones, level = loadSave(ch.id).level;
   if (markCount(zones) >= slotsFor(level)) return [];
-  return Object.keys(NEW_MARKS).filter(z => zones[z].m === 'none' && !(z === 'rightArm' && zones.leftArm.m !== 'none'));
+  // Vor gen 4 teilen sich beide Arme die Waffenwirkung, deshalb dort kein rechtes Mal nach einem linken
+  return Object.keys(NEW_MARKS).filter(z => zones[z].m === 'none' && usable(ch, z) && !(z === 'rightArm' && !(ch.gen >= 4) && zones.leftArm.m !== 'none'));
 }
 
 // Neues Mal sofort wirken lassen
 export function addMark(zone, m) {
   // Ein selbst gewähltes Mal ist sofort wach: es ist genau eine neue Fähigkeit
-  change(s => { s.marks[zone] = { m, f: false }; if (s.woken && !s.woken.includes(zone)) s.woken.push(zone); });
+  change(s => { s.marks[zone] = { m, f: false }; s.newMarks = { ...s.newMarks, [zone]: s.point }; if (s.woken && !s.woken.includes(zone)) s.woken.push(zone); });
   const p = state.player;
   if (p.allZones) p.allZones = { ...p.allZones, [zone]: { m, f: false } };
   p.zones = { ...(p.zones || makeDefaultZones()), [zone]: { m, f: false } };
@@ -140,6 +146,17 @@ export const INKS = {
   waben: { title: 'Waben', level: 8, zones: LIMBS }
 };
 
+// Der Tätowierer ändert nur, was schon da ist. Gibt den Grund zurück, warum eine Stelle gesperrt ist ('' = frei)
+export function inkBlock(ch, zone) {
+  const z = zone === 'chest' ? 'torso' : zone, p = state.player;
+  if (p.ink?.[zone] || !usable(ch, z)) return '';
+  if (p.zones?.[z]?.m && p.zones[z].m !== 'none') {
+    const s = loadSave(ch.id);
+    return s.newMarks?.[z] === s.point ? 'erst ausprobieren' : '';
+  }
+  return storyChar(ch).zones[z].m !== 'none' ? 'Mal schläft noch' : 'kein Mal';
+}
+
 // Jedes weitere Tattoo im selben Leben wird teurer
 export const inkCost = count => Math.round(60 * 1.5 ** count / 5) * 5;
 
@@ -161,10 +178,10 @@ export function die() {
   const p = state.player;
   return change(s => {
     s.orb = s.res > 0 ? { x: p.x, z: p.z, amount: s.res } : null;
-    s.res = 0; s.run = null; s.echo = Math.max(s.echo, p.stage);
+    s.res = 0; s.run = null; s.newMarks = {}; s.echo = Math.max(s.echo, p.stage);
   });
 }
 
 export function newWorld(id) {
-  writeSave(id, { ...loadSave(id), seed: null, point: 0, run: null, orb: null, echo: 0, woken: null, wakes: 0, best: 0 });
+  writeSave(id, { ...loadSave(id), seed: null, point: 0, run: null, orb: null, newMarks: {}, echo: 0, woken: null, wakes: 0, best: 0 });
 }

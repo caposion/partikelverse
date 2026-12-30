@@ -41,10 +41,10 @@ export function generateSkin(evalDef) {
   const elem1 = evalDef.t1?.elem || 'fire', elem2 = evalDef.t2?.elem || 'crystal';
   const effects = { main: EFFECT[elem1] || 'shard', side: EFFECT[elem2] || 'shard', c1, c2 };
 
-  const sig = !ch.skinVariant && SIGNATURE[`${String(ch.nick || '').toLowerCase()}|${ch.t1}`];
+  const sig = !ch.skinVariant && SIGNATURE[`${String((ch.lookNick ?? ch.nick) || '').toLowerCase()}|${ch.t1}`];
   if (sig) return { ...sig, effects };
 
-  const rng = mulberry32(hash([ch.name, ch.nick, ch.archetype, ch.path, ch.t1, ch.t2, ch.mastery, ch.seed, ch.skinVariant || 0].join('|')));
+  const rng = mulberry32(hash([ch.lookName ?? ch.name, ch.lookNick ?? ch.nick, ch.archetype, ch.path, ch.t1, ch.t2, ch.mastery, ch.seed, ch.skinVariant || 0].join('|')));
   const pick = list => list[Math.floor(rng() * list.length)];
   const age = ch.age ?? 30;
 
@@ -68,7 +68,7 @@ export function generateSkin(evalDef) {
   };
   if (rng() < 0.4) skin.extras.push(pick(['scarf', 'pauldrons', 'cape', 'orbit'].filter(e => e !== pathExtra)));
 
-  const label = `${ch.name || ''} ${ch.nick || ''}`;
+  const label = `${(ch.lookName ?? ch.name) || ''} ${(ch.lookNick ?? ch.nick) || ''}`;
   NAME_HINTS.forEach(([re, change]) => { if (re.test(label)) Object.assign(skin, change); });
 
   skin.extras = [...new Set(skin.extras)];

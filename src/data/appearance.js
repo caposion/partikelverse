@@ -5,10 +5,17 @@ const round = v => Math.round(v * 100) / 100;
 
 export const HEADGEAR = [['ohne', 'Ohne'], ['headband', 'Stirnband'], ['goggles', 'Schutzbrille'], ['visor', 'Visier'], ['mask', 'Maske'], ['headphones', 'Kopfhörer'], ['hood', 'Kapuze']];
 
+export const OUTFITS = [['vest', 'Weste'], ['suit', 'Einsatzanzug'], ['jacket', 'Jacke'], ['coat', 'Mantel'], ['parka', 'Parka'], ['armor', 'Panzer'], ['harness', 'Gurtzeug']];
+export const ACCESSORIES = [['scarf', 'Schal'], ['cape', 'Umhang'], ['pauldrons', 'Schulterplatten'], ['bracers', 'Armschienen'], ['knees', 'Knieschützer'], ['bandolier', 'Schultergurt'], ['backpack', 'Rucksack'], ['tank', 'Tanks'], ['gears', 'Zahnräder']];
+export const PATTERNS = [['ohne', 'Glatt'], ['abnutzung', 'Abgenutzt'], ['flicken', 'Flicken'], ['streifen', 'Streifen'], ['tarn', 'Tarnmuster'], ['zweifarbig', 'Zweifarbig']];
+export const BROWS = [['normal', 'Normal'], ['dick', 'Kräftig'], ['duenn', 'Schmal'], ['ohne', 'Ohne']];
+export const SCRATCHES = [['ohne', 'Ohne'], ['wange', 'Wange'], ['auge', 'Übers Auge'], ['nase', 'Nasenrücken']];
+export const PAINTS = [['ohne', 'Ohne'], ['streifen', 'Wangenstreifen'], ['band', 'Augenband'], ['stirn', 'Stirnstreifen'], ['kinn', 'Kinnstrich']];
+
 export function defaultAppearance(ch, look) {
   const b = ((ch.mass ?? 55) - 55) / 100;
   let n = 0;
-  for (const c of `${ch.name}|${ch.nick}|${ch.seed}|${ch.skinVariant || 0}`) n = (n * 31 + c.codePointAt(0)) >>> 0;
+  for (const c of `${ch.lookName ?? ch.name}|${ch.lookNick ?? ch.nick}|${ch.seed}|${ch.skinVariant || 0}`) n = (n * 31 + c.codePointAt(0)) >>> 0;
   let hair = HAIR[look.hair] || 'kurz';
   if (ch.skinVariant || ch.custom) {
     if (look.hair === 'long' && n % 2) hair = 'bob';
@@ -19,6 +26,8 @@ export function defaultAppearance(ch, look) {
     top: look.outfit === 'vest' ? 'weste' : 'langarm', topColor: hex(look.top), pantsColor: hex(look.pants),
     boots: look.outfit === 'suit' ? 0.5 : 0.3, gloves: ['armor', 'suit', 'parka'].includes(look.outfit) ? 'ja' : 'nein',
     head: look.head || 'ohne',
+    outfit: look.outfit, acc: look.extras.filter(e => ACCESSORIES.some(([id]) => id === e)),
+    pattern: 'abnutzung', color2: hex(look.accent), brows: 'normal', scratch: 'ohne', paint: 'ohne', paintColor: '#b8342a',
     height: 1, shoulders: round(1 + b * 0.4), chest: round(1 + b * 0.45), waist: round(1 + b * 0.6), hips: round(1 + b * 0.25),
     arms: round(1 + b * 0.8), legs: round(1 + b * 0.55)
   };

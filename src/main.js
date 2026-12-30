@@ -285,6 +285,20 @@ function wireUiButtons() {
 
 let lastTime = performance.now();
 
+// Look-Editor: Figur (oder Kopf) passend in den freien Bereich über den Reitern stellen
+function frameLook() {
+  const r = document.getElementById('lkStage').getBoundingClientRect();
+  const W = window.innerWidth, H = window.innerHeight, head = state.lookFocus === 'head';
+  const tall = head ? 1.05 : 2.9, y = head ? 2.18 : 1.25;
+  const dist = tall * H / (Math.max(120, r.height) * 2 * Math.tan((camera.fov || 45) * Math.PI / 360));
+  camera.position.set(0, y + dist * (head ? 0.06 : 0.16), dist);
+  camera.lookAt(0, y, 0);
+  // Kisten und Wände zwischen Kamera und Figur wegschneiden
+  camera.userData.near ??= camera.near;
+  camera.near = Math.max(camera.userData.near, dist - 1.7);
+  camera.setViewOffset(W, H, W / 2 - (r.left + r.width / 2), H / 2 - (r.top + r.height / 2), W, H);
+}
+
 function tick(now) {
   requestAnimationFrame(tick);
   const rawDt = Math.min((now - lastTime) / 1000, 0.05);
@@ -292,24 +306,18 @@ function tick(now) {
 
   updateEnvironmentAmbient(rawDt);
   const { model, pool, maxPool } = state.player;
+  // Im Look-Editor (Stufe 1) verdeckt der Partikelschwarm die Kleidung
+  if (model && model.aura) model.aura.group.visible = !(state.gameState === 'editor' && state.player.stage === 1);
   if (model && model.aura) model.aura.update(now * 0.001, state.gameState === 'playing' ? pool / maxPool : 1);
 
+  if (camera.view?.enabled && !(state.gameState === 'editor' && state.editorStep === 4)) { camera.near = camera.userData.near; camera.clearViewOffset(); }
   if (state.gameState === 'editor') {
     tickEditorParticleCanvas();
     if (state.editorStep === 4) {
-      // Showcase rotating 3D character framed nicely on the left side!
-      state.menuOrbit += rawDt * 0.45;
       playerGroup.visible = true;
       playerGroup.position.set(0, 0, 0);
       playerGroup.rotation.y = state.menuOrbit;
-      const isPortrait = window.innerHeight > window.innerWidth;
-      if (isPortrait) {
-        camera.position.set(0, 3.6, 8.2);
-        camera.lookAt(0, 0.7, 0);
-      } else {
-        camera.position.set(3.2, 3.8, 8.6);
-        camera.lookAt(2.3, 1.25, 0);
-      }
+      frameLook();
     } else {
       // Keep 3D character hidden during blind steps 1-3
       playerGroup.visible = false;

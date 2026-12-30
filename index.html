@@ -305,7 +305,7 @@
     <div id="editorShell" class="glass-strong rounded-2xl p-4 sm:p-5 w-full max-w-4xl border border-slate-600/50 max-h-[95vh] overflow-y-auto flex flex-col gap-3">
 
       <!-- Editor Header & Stepper -->
-      <div class="glass-strong rounded-xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 border border-slate-700/70">
+      <div id="edHeader" class="glass-strong rounded-xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 border border-slate-700/70">
         <div>
           <div class="text-[10px] font-extrabold tracking-[0.2em] text-sky-400 uppercase">Partikel-Universum · Blind-Reveal Pipeline</div>
           <h2 id="edStepTitle" class="text-lg sm:text-xl font-black text-white">Schritt 1: Partikel-Anlagen (Verdeckt)</h2>
@@ -473,69 +473,46 @@
       </div>
 
       <!-- STEP 4: FINAL CHARACTER FULL SHOWCASE (3D LEFT + COMPLETE DOSSIER RIGHT) -->
-      <div id="edStep4" class="hidden grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
-        <!-- Left Spacer over live 3D Spotlight -->
-        <div class="lg:col-span-5 flex flex-col justify-between min-h-[240px] lg:min-h-[420px] rounded-2xl border border-sky-400/35 bg-slate-950/25 p-3">
-          <div class="flex items-center justify-between gap-2">
-            <span class="text-[10px] font-black uppercase tracking-widest px-2.5 py-1 rounded-full bg-slate-950/85 border border-sky-400/50 text-sky-300">3D-Gesamtansicht</span>
-            <span id="edFinDnaBadge" class="mono text-[10px] px-2 py-1 rounded bg-slate-950/85 border border-slate-700 text-amber-300">DNA</span>
+      <div id="edStep4" class="hidden">
+        <div class="lk-top">
+          <div class="lk-title">
+            <h3 id="edFinName">Charakter</h3>
+            <div id="edFinSub">Archetyp · Weg</div>
           </div>
-          <div class="flex flex-col items-center gap-1.5 mt-auto">
-            <div class="text-[10px] font-bold text-slate-300 bg-slate-950/80 px-2.5 py-0.5 rounded-full">Entwicklungs-Vorschau am 3D-Modell:</div>
-            <div class="flex gap-1 bg-slate-950/90 p-1 rounded-xl border border-slate-700">
+          <div class="lk-actions">
+            <button id="btnFinSkin" class="lk-btn">🎨 Würfeln</button>
+            <button id="btnFinMenu" class="lk-btn">Menü</button>
+          </div>
+        </div>
+        <!-- Freie Sicht auf die Figur; ziehen dreht sie -->
+        <div id="lkStage">
+          <div class="lk-stages"><div class="flex gap-1 bg-slate-950/90 p-1 rounded-xl border border-slate-700">
               <button data-prevst="1" class="fin-st-btn px-2.5 py-1 rounded-lg text-[10px] font-bold text-slate-300">Stufe 1</button>
               <button data-prevst="2" class="fin-st-btn px-2.5 py-1 rounded-lg text-[10px] font-bold text-slate-300">Stufe 2</button>
               <button data-prevst="3" class="fin-st-btn px-2.5 py-1 rounded-lg text-[10px] font-extrabold bg-sky-500 text-slate-950">Stufe 3</button>
               <button data-prevst="4" class="fin-st-btn px-2.5 py-1 rounded-lg text-[10px] font-bold text-slate-300">Stufe 4</button>
-            </div>
-          </div>
+            </div></div>
         </div>
-
-        <!-- Right Complete Character Dossier -->
-        <div class="lg:col-span-7 glass-strong rounded-2xl p-3.5 border border-slate-600/50 flex flex-col gap-2.5">
-          <div class="rounded-xl bg-slate-900/90 border border-slate-700 p-3">
-            <div class="flex items-start justify-between gap-2">
-              <div>
-                <h3 id="edFinName" class="text-xl font-black text-white leading-tight">Charakter</h3>
-                <div id="edFinSub" class="text-xs font-bold text-sky-400">Archetyp · Weg</div>
-              </div>
-              <button id="btnCopyFinDna" class="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-slate-800 border border-slate-600 text-slate-200 hover:bg-slate-700">📋 DNA kopieren</button>
-            </div>
-            <div id="edFinQuirk" class="text-[11px] text-amber-200 bg-amber-500/10 border border-amber-400/30 rounded-lg px-2.5 py-1.5 mt-2"></div>
-          </div>
-
-          <details id="edFinLookBox" class="rounded-xl bg-slate-900/90 border border-amber-400/40 p-2.5" open>
-            <summary class="text-xs font-black text-amber-300 cursor-pointer">Aussehen anpassen</summary>
-            <div id="edFinLook" class="mt-2 flex flex-col gap-2 text-[11px]"></div>
-          </details>
-
-          <!-- Stats & Combat Kit -->
-          <div id="edFinStats" class="grid grid-cols-4 gap-1.5 text-center"></div>
-
-          <!-- Routing & Kit -->
-          <div id="edFinRouting" class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]"></div>
-
-          <!-- Trade-off Bars -->
-          <div id="edFinBars" class="rounded-xl bg-slate-900/80 border border-slate-700/80 p-2.5 flex flex-col gap-1.5"></div>
-
-          <!-- Revealed Synergies & Conflicts -->
-          <div id="edFinMarksAndConflicts" class="flex flex-col gap-1"></div>
-
-          <!-- 4-Stage Summary Strip -->
-          <div class="grid grid-cols-2 sm:grid-cols-4 gap-1 text-[9.5px]">
+        <div class="lk-panel">
+          <div id="lkTabs"></div>
+          <div class="lk-body">
+            <div id="edFinLook"></div>
+            <div id="lkInfo" class="hidden">
+              <div class="flex gap-2"><span id="edFinDnaBadge" class="mono text-[10px] px-2 py-1 rounded bg-slate-950/85 border border-slate-700 text-amber-300">DNA</span><button id="btnCopyFinDna" class="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-slate-800 border border-slate-600 text-slate-200 hover:bg-slate-700">📋 DNA kopieren</button></div>
+              <div id="edFinQuirk" class="text-[11px] text-amber-200 bg-amber-500/10 border border-amber-400/30 rounded-lg px-2.5 py-1.5 mt-2"></div>
+              <div id="edFinStats" class="grid grid-cols-4 gap-1.5 text-center"></div>
+              <div id="edFinRouting" class="grid grid-cols-1 gap-2 text-[11px]"></div>
+              <div id="edFinBars" class="rounded-xl bg-slate-900/80 border border-slate-700/80 p-2.5 flex flex-col gap-1.5"></div>
+              <div id="edFinMarksAndConflicts" class="flex flex-col gap-1"></div>
+              <div class="grid grid-cols-2 sm:grid-cols-4 gap-1 text-[9.5px]">
             <div class="rounded-lg bg-slate-950/90 border border-slate-800 p-1.5"><div class="font-black text-amber-300">1. Erwachen</div><div class="text-slate-400">Rohfunken, Basis-LMB</div></div>
             <div class="rounded-lg bg-slate-950/90 border border-slate-800 p-1.5"><div class="font-black text-sky-300">2. Formung</div><div class="text-slate-400">3D-Waffe, Arm-Fähigkeit</div></div>
             <div class="rounded-lg bg-slate-950/90 border border-slate-800 p-1.5"><div class="font-black text-violet-300">3. Prägung</div><div class="text-slate-400">Konstrukte &amp; Tattoos</div></div>
             <div class="rounded-lg bg-slate-950/90 border border-slate-800 p-1.5"><div class="font-black text-emerald-300">4. Symbiose</div><div class="text-slate-400">Fusions-Spezialangriff</div></div>
           </div>
-
-          <div class="flex flex-wrap gap-2 pt-1">
-            <button id="btnFinSkin" class="px-3.5 py-2.5 rounded-xl text-xs font-extrabold bg-amber-500/20 border border-amber-400/60 text-amber-300">🎨 Neuer Skin</button>
-            <button id="btnFinMenu" class="px-3.5 py-2.5 rounded-xl text-xs font-bold bg-slate-800 border border-slate-600 text-slate-200">Menü</button>
-            <button id="btnFinPlay" class="flex-1 py-2.5 rounded-xl text-xs font-black uppercase bg-gradient-to-r from-sky-400 via-cyan-300 to-blue-500 text-slate-950 shadow-lg hover:brightness-110">
-              ⚔️ In der 3D-Arena testen (ab Stufe 1)
-            </button>
+            </div>
           </div>
+          <button id="btnFinPlay" class="lk-play">⚔️ In der Arena testen</button>
         </div>
       </div>
 
