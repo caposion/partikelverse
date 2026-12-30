@@ -1,5 +1,6 @@
 // Story-Fortschritt je Charakter: Level, Resonanz, Ruheort, Male und Tätowierungen
 import { state } from './state.js';
+import { syncMarks } from './combat/marks.js';
 import { makeDefaultZones } from './data/universeData.js';
 
 const KEY = 'partikelverse_save';
@@ -73,28 +74,31 @@ export function openZones(ch) {
 // Neues Mal sofort wirken lassen
 export function addMark(zone, m) {
   change(s => { s.marks[zone] = { m, f: false }; });
-  const p = state.player, mods = p.mods, slot = SLOT[zone];
-  if (p.runMarks[slot] !== 'none') return; // dort liegt schon eine Tätowierung
-  p.runMarks[slot] = m;
-  if (m === 'riss') { mods.damageMult += 0.15; mods.ventMult += 0.15; mods.kbMult += 0.3; }
-  if (m === 'spiral') { mods.rangeMult += 0.2; mods.blockMult -= 0.25; mods.pierce = true; }
-  if (m === 'wabe') { mods.costMult *= 0.8; mods.constructCost *= 0.8; mods.blockCost *= 0.85; mods.stanceDelayAdd += 0.1; }
-  if (m === 'leit') { mods.dashCdMult *= 0.78; mods.stanceDelayAdd -= 0.2; mods.hitTaken = 1.1; }
+  const p = state.player;
+  p.zones = { ...(p.zones || makeDefaultZones()), [zone]: { m, f: false } };
+  syncMarks();
 }
 
 // ---------- Tätowierer (bis zum Tod) ----------
 // Keine Zahlenboni: ein Zeichen ändert nur, WAS ein Körperteil kann. Stärker wird man über Level.
 export const INK_ZONES = {
-  legs: 'Beine', rightArm: 'Rechter Arm', leftArm: 'Linker Arm', chest: 'Brust'
+  head: 'Kopf', chest: 'Brust', rightArm: 'Rechter Arm', leftArm: 'Linker Arm', legs: 'Beine'
 };
 const LIMBS = ['legs', 'rightArm', 'leftArm'];
 export const INKS = {
+  auge: { title: 'Auge', level: 2, zones: ['head'] },
+  herz: { title: 'Herz', level: 2, zones: ['chest'] },
   spiral: { title: 'Spiral', level: 2, zones: LIMBS },
+  riss: { title: 'Riss', level: 3, zones: LIMBS },
   impuls: { title: 'Impuls', level: 4, zones: LIMBS },
+  lichtenberg: { title: 'Lichtenberg', level: 5, zones: LIMBS },
   leit: { title: 'Leit', level: 6, zones: LIMBS },
-  waben: { title: 'Waben', level: 8, zones: LIMBS },
-  ring: { title: 'Ring', level: 10, zones: ['chest'] }
+  ring: { title: 'Ring', level: 7, zones: [...LIMBS, 'chest'] },
+  waben: { title: 'Waben', level: 8, zones: LIMBS }
 };
+
+// Jedes weitere Tattoo im selben Leben wird teurer
+export const inkCost = count => Math.round(60 * 1.5 ** count / 5) * 5;
 
 // ---------- Lauf-Stand am Ruheort ----------
 export function saveRun() {
@@ -104,7 +108,7 @@ export function saveRun() {
     s.run = {
       stage: p.stage, streak: st.streak, mods: JSON.parse(JSON.stringify(p.mods)), runMarks: { ...p.runMarks }, ink: { ...p.ink },
       maxPool: p.maxPool, hpExtra: p.maxHp - state.currentEval.hp - hpBonus(s.level),
-      tattooedAt: st.tattooedAt, memory: { ...p.memory }
+      tattooedAt: st.tattooedAt, inkCount: st.inkCount || 0, memory: { ...p.memory }
     };
   });
 }
