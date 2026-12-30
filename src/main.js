@@ -18,7 +18,7 @@ import {
 import { syncStageVisuals, setPlayerStage, openPragungModal } from './combat/evolution.js';
 import { sfx, showToast, showStageBanner, updateFcts, updateHud, renderCharCards } from './ui/hud.js';
 import { applyTraits } from './data/traits.js';
-import { ROUTES, routeOf } from './combat/routing.js';
+import { ROUTES, legsType, armType } from './combat/routing.js';
 import { initControls, applyDeviceMode } from './ui/controls.js';
 import { initEditorUi, openEditor, tickEditorParticleCanvas } from './ui/editorUi.js';
 
@@ -93,6 +93,8 @@ function startGame() {
   state.chargeStart = 0;
   player.attackCd = 0; player.rmbCd = 0; player.dashCd = 0; player.dashTimer = 0; player.parryWindow = 0;
   player.runMarks = JSON.parse(JSON.stringify(ev.runMarks));
+  player.ink = {};
+  player.armCd = player.armCd2 = 0;
   player.mods = {
     rangeMult: 1 + (player.runMarks.arms === 'spiral' ? 0.2 : 0),
     blockMult: 1 - (player.runMarks.arms === 'spiral' ? 0.25 : 0),
@@ -118,9 +120,6 @@ function startGame() {
   document.getElementById('lblLmb').textContent = ev.lmbName;
   document.getElementById('lblRmb').textContent = ev.rmbName;
   document.getElementById('lblRec').textContent = ev.recName;
-  const route = routeOf(ev), leg = ROUTES[route.legs].leg, arm = ROUTES[route.arms].arm;
-  document.getElementById('lblDash').textContent = document.getElementById('mobDashLbl').textContent = leg[0];
-  document.getElementById('lblArm').textContent = document.getElementById('mobArmLbl').textContent = arm[0];
   document.getElementById('trainToolbar').classList.toggle('hidden', state.gameMode !== 'train');
 
   document.getElementById('startOverlay').classList.add('hidden');
@@ -137,6 +136,7 @@ function startGame() {
   if (story) enterStory(saved);
   else spawnWave(1);
   showStageBanner(player.stage, `STUFE ${player.stage}: ${STAGE_NAMES[player.stage].toUpperCase()}`);
+  const leg = ROUTES[legsType()].leg, arm = ROUTES[armType()].arm;
   showToast(`${leg[0]}: ${leg[1]} · ${arm[0]} (ab Stufe 2): ${arm[1]}`);
   updateHud();
 }
@@ -148,16 +148,17 @@ function enterStory(saved) {
   state.runSeed = seed;
   change(x => { x.seed = seed; });
   const s = buildStory(seed, saved.point);
-  Object.assign(s, { res: saved.res, orb: saved.orb, streak: run ? run.streak : 0, tattoos: run ? [...run.tattoos] : [], tattooedAt: run ? run.tattooedAt : undefined });
+  Object.assign(s, { res: saved.res, orb: saved.orb, streak: run ? run.streak : 0, tattooedAt: run ? run.tattooedAt : undefined });
   player.maxHp = currentEval.hp + hpBonus(saved.level) + (run ? run.hpExtra : 0);
   player.hp = player.maxHp;
   if (run) {
     player.stage = run.stage;
     player.mods = JSON.parse(JSON.stringify(run.mods));
     player.runMarks = { ...run.runMarks };
+    player.ink = { ...run.ink };
     player.maxPool = player.pool = run.maxPool;
     player.memory = { ...run.memory };
-    if (player.model) player.model.applyMarkVisuals(player.runMarks);
+    if (player.model) player.model.applyMarkVisuals(player.runMarks, player.ink);
   }
   state.wave = saved.point + 1;
   syncStageVisuals();
