@@ -58,6 +58,47 @@ export function storyChar(ch) {
   return { ...ch, zones };
 }
 
+// ---------- Male erwachen einzeln ----------
+// Am Anfang schlafen alle Male. Zwischen den Stufen erwacht je eines, damit nie alles auf einmal kommt.
+export const WAKE_AT = [3, 12, 26, 45, 55];
+const WAKE_ORDER = ['rightArm', 'legs', 'torso', 'head', 'leftArm'];
+const marked = (zones, z) => !!(zones[z] && zones[z].m !== 'none');
+const due = streak => WAKE_AT.filter(at => at <= streak).length;
+
+// Spielstände von früher behalten alles, was sie schon konnten
+function ensureWoken(ch) {
+  const s = loadSave(ch.id);
+  if (s.woken) return s;
+  const begun = s.echo > 1 || s.point > 0, zones = storyChar(ch).zones;
+  const next = { ...s, woken: begun ? WAKE_ORDER.filter(z => marked(zones, z)) : [], wakes: 0, best: 0 };
+  writeSave(ch.id, next);
+  return next;
+}
+
+// Zonen, wie sie in diesem Moment wirken: schlafende Male zählen als keine
+export function awakeZones(ch) {
+  const { woken } = ensureWoken(ch), full = storyChar(ch).zones, out = makeDefaultZones();
+  woken.forEach(z => { if (marked(full, z)) out[z] = { ...full[z] }; });
+  return out;
+}
+
+export const sleepingCount = ch => markCount(storyChar(ch).zones) - markCount(awakeZones(ch));
+
+// Nach einem Gebiet: welche Male erwachen jetzt?
+export function wakeMarks(ch, streak) {
+  const s = ensureWoken(ch), zones = storyChar(ch).zones, fresh = [];
+  const woken = [...s.woken], best = Math.max(s.best || 0, streak);
+  let wakes = s.wakes || 0;
+  while (wakes < due(best)) {
+    // Der Helfer am linken Arm braucht Stufe 2, er ist frühestens beim zweiten Erwachen dran
+    const next = WAKE_ORDER.find(z => marked(zones, z) && !woken.includes(z) && !(z === 'leftArm' && wakes < 1));
+    if (next) { woken.push(next); fresh.push(next); }
+    wakes++;
+  }
+  writeSave(ch.id, { ...loadSave(ch.id), woken, wakes, best });
+  return fresh;
+}
+
 export const NEW_MARKS = {
   rightArm: [['riss', 'Riss-Narbe (Druck & Rückstoß)'], ['spiral', 'Spiral-Mal (Reichweite, weniger Block)'], ['lichtenberg', 'Lichtenberg-Narbe (Ketten-Fäden)']],
   torso: [['ring', 'Ring-Mal (360°-Wellen)'], ['wabe', 'Waben-Mal (günstiger, träger Wechsel)']],
@@ -73,8 +114,10 @@ export function openZones(ch) {
 
 // Neues Mal sofort wirken lassen
 export function addMark(zone, m) {
-  change(s => { s.marks[zone] = { m, f: false }; });
+  // Ein selbst gewähltes Mal ist sofort wach: es ist genau eine neue Fähigkeit
+  change(s => { s.marks[zone] = { m, f: false }; if (s.woken && !s.woken.includes(zone)) s.woken.push(zone); });
   const p = state.player;
+  if (p.allZones) p.allZones = { ...p.allZones, [zone]: { m, f: false } };
   p.zones = { ...(p.zones || makeDefaultZones()), [zone]: { m, f: false } };
   syncMarks();
 }
@@ -123,5 +166,5 @@ export function die() {
 }
 
 export function newWorld(id) {
-  writeSave(id, { ...loadSave(id), seed: null, point: 0, run: null, orb: null, echo: 0 });
+  writeSave(id, { ...loadSave(id), seed: null, point: 0, run: null, orb: null, echo: 0, woken: null, wakes: 0, best: 0 });
 }

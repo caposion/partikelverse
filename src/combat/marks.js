@@ -32,7 +32,8 @@ export function syncMarks() {
     stats(p.mods, p.runMarks[slot], -1); stats(p.mods, next[slot], 1);
     p.runMarks[slot] = next[slot];
   });
-  const kind = weaponKindOf(ev.raw, zones);
+  // Die Waffenform alter Figuren richtet sich nach allen Malen, auch den schlafenden
+  const kind = weaponKindOf(ev.raw, p.allZones ? liveZones({ zones: p.allZones, ink: p.ink }) : zones);
   if (kind === ev.weaponKind) return false;
   ev.weaponKind = kind;
   if (!ev.raw.lmbName) ev.lmbName = WEAPON_NAMES[kind];

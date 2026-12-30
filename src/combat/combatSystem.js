@@ -1,7 +1,11 @@
+import { MARK_NAMES } from '../data/universeData.js';
+import { getCharById } from '../data/universeData.js';
+import { syncStageVisuals } from './evolution.js';
+import { syncMarks } from './marks.js';
 import { moveFor } from '../data/moves.js';
 import { clampInside, outside } from '../world/bounds.js';
 import { updateStory, spawnSpots, stageFor, areaAt, nextDirName, isBossArea, record } from '../world/story.js';
-import { save, change, die, killValue, saveRun } from '../progress.js';
+import { save, change, die, killValue, saveRun, wakeMarks } from '../progress.js';
 import { buildCamp, updateCamp } from '../world/camp.js';
 import { updateHazards, touchHazard } from '../world/hazards.js';
 import { openRest } from '../ui/rest.js';
@@ -298,6 +302,16 @@ function storyCleared(n) {
     text = 'Boss besiegt! An der Partikelquelle kannst du rasten und speichern.';
     showToast(text);
   }
+  // Zwischen den Stufen erwacht je ein Mal
+  const woke = wakeMarks(getCharById(state.selectedCharId), s.streak);
+  if (woke.length) {
+    woke.forEach(awakenMark);
+    const names = { rightArm: 'rechter Arm', leftArm: 'linker Arm', torso: 'Brust', legs: 'Beine', head: 'Kopf' };
+    text = `${woke.map(z => `${MARK_NAMES[player.zones[z].m]} (${names[z]}) ist erwacht`).join(', ')}. ${text}`;
+    // Nach einem Boss erst die Boss-Meldung stehen lassen
+    const message = text;
+    if (boss) setTimeout(() => showToast(message), 2600); else showToast(message);
+  }
   const stage = stageFor(s.streak);
   if (stage && player.stage < stage) {
     setPlayerStage(stage, true, spawnBurst);
@@ -305,6 +319,17 @@ function storyCleared(n) {
     if (stage >= 3) openPragungModal(false, null);
   }
   if (boss) saveRun();
+}
+
+function awakenMark(zone) {
+  const { player } = state, mark = player.allZones?.[zone];
+  if (!mark) return;
+  const forcedBefore = Object.values(player.zones).some(z => z.m !== 'none' && z.f);
+  player.zones = { ...player.zones, [zone]: { ...mark } };
+  if (mark.f && !forcedBefore) { player.mods.damageMult += 0.12; player.mods.ventMult *= 1.12; }
+  syncMarks();
+  player.model?.applyMarkVisuals(player.runMarks, player.ink);
+  syncStageVisuals();
 }
 
 // Richtige Haltung holt liegende Partikel beim Gegner zurück

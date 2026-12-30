@@ -3,8 +3,7 @@ import { state } from '../state.js';
 import { getCharById, MARK_NAMES, ZONES } from '../data/universeData.js';
 import {
   save, levelUp, levelCost, MAX_LEVEL, slotsFor, nextSlotAt, markCount, storyChar,
-  openZones, addMark, NEW_MARKS, INKS, INK_ZONES, saveRun, hpBonus, inkCost, change
-} from '../progress.js';
+  openZones, addMark, NEW_MARKS, INKS, INK_ZONES, saveRun, hpBonus, inkCost, change, sleepingCount } from '../progress.js';
 import { syncMarks } from '../combat/marks.js';
 import { loadPlayerModel } from '../world/characterMesh.js';
 import { sfx, updateHud, showToast } from './hud.js';
@@ -73,7 +72,7 @@ function render() {
   const s = save(), st = state.story, p = state.player, ch = getCharById(state.selectedCharId);
   state.story.res = s.res;
   const cost = levelCost(s.level), slots = slotsFor(s.level), used = markCount(storyChar(ch).zones);
-  el('restStats').textContent = `Charakter-Level ${s.level} · ✦ ${s.res} Resonanz · Male ${used}/${slots}`;
+  el('restStats').textContent = `Charakter-Level ${s.level} · ✦ ${s.res} Resonanz · Male ${used}/${slots}${sleepingCount(ch) ? ` (${sleepingCount(ch)} schläft noch)` : ''}`;
   el('restSaveInfo').textContent = `${savedAt ? `Gespeichert um ${savedAt}. ` : ''}Stand: Gebiet ${s.point}, Stufe ${p.stage}, Level ${s.level}, ✦ ${s.res}${p.mods.badges.length ? `, ${p.mods.badges.join(', ')}` : ''}${Object.entries(p.ink || {}).map(([z, m]) => `, ${INKS[m].title} (${INK_ZONES[z]})`).join('')}.`;
 
   const up = el('btnLevelUp');

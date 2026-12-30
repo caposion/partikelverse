@@ -3,10 +3,10 @@ import { STAGE_NAMES , getAllChars } from './data/universeData.js';
 import { buildStory, areaAt, stageStreak } from './world/story.js';
 import { buildCamp } from './world/camp.js';
 import { closeRest } from './ui/rest.js';
-import { loadSave, change, storyChar, hpBonus, newWorld, listSaves } from './progress.js';
+import { loadSave, change, storyChar, hpBonus, newWorld, listSaves, awakeZones } from './progress.js';
 import { state } from './state.js';
 import { loadCustomChars, getCharById } from './data/universeData.js';
-import { evaluateChar } from './data/dnaEngine.js';
+import { evaluateChar, zonesToRunMarks } from './data/dnaEngine.js';
 import {
   initArena3D, updateEnvironmentAmbient,
   renderer, scene, camera, playerGroup, dynamicGroup
@@ -86,6 +86,13 @@ function startGame() {
   const ev = evaluateChar(story ? storyChar(ch) : ch);
   state.currentEval = ev;
   const { player } = state;
+  // Story: nur erwachte Male wirken
+  const awake = story ? awakeZones(ch) : null;
+  if (awake) {
+    ev.runMarks = zonesToRunMarks(awake, ev.raw.gen);
+    ev.hasForced = Object.values(awake).some(z => z.m !== 'none' && z.f);
+  }
+  player.allZones = awake ? JSON.parse(JSON.stringify(ev.raw.zones || {})) : null;
 
   player.x = 0; player.z = 11; player.h = 0; player.px = 0; player.pz = 11; player.vx = 0; player.vz = 0; player.angle = Math.PI;
   player.maxHp = ev.hp; player.hp = ev.hp;
@@ -96,7 +103,7 @@ function startGame() {
   player.attackCd = 0; player.rmbCd = 0; player.dashCd = 0; player.dashTimer = 0; player.parryWindow = 0;
   player.runMarks = JSON.parse(JSON.stringify(ev.runMarks));
   player.ink = {};
-  player.zones = JSON.parse(JSON.stringify(ev.raw.zones || {}));
+  player.zones = JSON.parse(JSON.stringify(awake || ev.raw.zones || {}));
   player.armCd = player.armCd2 = 0;
   player.mods = {
     rangeMult: 1 + (player.runMarks.arms === 'spiral' ? 0.2 : 0),

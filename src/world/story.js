@@ -17,7 +17,11 @@ const opposite = { n: 's', s: 'n', e: 'w', w: 'e' };
 
 // ---------- Fortschritt ----------
 // Stufen nach geschafften Gebieten. Einmal erreicht, bleiben sie auch nach einem Tod (bis zur neuen Welt).
-const NEED = { 1: 0, 2: 3, 3: 8, 4: 15 };
+const NEED = { 1: 0, 2: 6, 3: 18, 4: 35 };
+// Gegner sind auf die späteren Stufen abgestimmt: langsamer aufsteigen soll nicht schwerer heißen
+const STAGE_POWER = [0, 0.78, 1, 1.15, 1.3];
+const BEFORE = n => [[15, 4], [8, 3], [3, 2]].find(([need]) => n >= need)?.[1] || 1;
+const ease = n => STAGE_POWER[stageFor(n)] / STAGE_POWER[BEFORE(n)];
 export const stageStreak = stage => NEED[stage] || 0;
 export const stageFor = streak => [4, 3, 2].find(st => streak >= NEED[st]) || 1;
 export function stageProgress(streak, stage) {
@@ -29,10 +33,10 @@ export const isBossArea = n => n % ZONE === 0;
 // Gegnergruppe für Gebiet n (ab 1), wird mit jeder Zone größer und stärker
 export function packFor(n) {
   const zone = Math.floor((n - 1) / ZONE), pos = (n - 1) % ZONE;
-  const hpScale = 1 + Math.max(0, n - 5) * 0.06, dmgScale = Math.min(1.8, 1 + Math.max(0, n - 5) * 0.025);
+  const hpScale = (1 + Math.max(0, n - 5) * 0.06) * ease(n - 1), dmgScale = Math.min(1.8, 1 + Math.max(0, n - 5) * 0.025);
   const early = [{ small: 5 }, { small: 6, spit: 2 }, { small: 6, spit: 2, breaker: 1 }, { small: 7, spit: 2, ghost: 1 }];
   let pack;
-  if (isBossArea(n)) pack = { boss: 1, small: 4 + Math.min(zone, 4), spit: Math.min(zone, 2), bossHp: [520, 760, 1100][zone] || 1100 + (zone - 2) * 220 };
+  if (isBossArea(n)) pack = { boss: 1, small: 4 + Math.min(zone, 4), spit: Math.min(zone, 2), bossHp: Math.round(([520, 760, 1100][zone] || 1100 + (zone - 2) * 220) * ease(n - 1)) };
   else if (n < ZONE) pack = early[pos];
   else pack = { small: 6 + pos + Math.min(zone, 2), spit: 2 + Math.min(zone, 2), breaker: Math.min(3, zone + (pos > 1 ? 1 : 0)), ghost: pos > 0 ? Math.min(2, zone) : 0 };
   return { ...pack, hpScale, dmgScale };
