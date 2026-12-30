@@ -12,7 +12,7 @@ import { openRest } from '../ui/rest.js';
 import { weaknessOf, weakMult, isWeakTarget, addBadge, updateBadge, STANCE_NAMES, STANCE_CSS } from './weakness.js';
 import { updateFormations, FORM_TIME } from '../world/swarm.js';
 import { doSymbiose, updateSymbiose, SYM_COST } from './symbiose.js';
-import { updateMotes, recallMotes } from './motes.js';
+import { updateMotes, recallMotes, flingMotes } from './motes.js';
 import { MAX_WAVES, state, poolCap } from '../state.js';
 import { scene, camera, dynamicGroup, playerGroup, aimGroup, aimArrow, aimLine, clearGroup, setGate } from '../world/arena3d.js';
 import { loadArena, makeLayout } from '../world/arenaGen.js';
@@ -906,6 +906,28 @@ export function doLmbAttack(heavy = false) {
 
   onSwing(wegeApi(), { hits: hitEnemies.filter(en => state.enemies.includes(en)), heavy, finisher, dmg: baseDmg });
   };
+
+  // Verbrauchte Partikel fliegen bis zum Ende des Angriffs und bleiben dort liegen
+  if (paid) {
+    const at = (l, off = 0) => [ox + Math.sin(aim + off) * l, oz + Math.cos(aim + off) * l];
+    const six = [0, 1, 2, 3, 4, 5];
+    let targets, flight = {};
+    if (beam) targets = [1, 0.95, 0.9, 1, 0.84, 0.93].map(f => at(Math.max(1.5, beamLen * f - (beamCover ? 0.5 : 0))));
+    else if (move.shape === 'line') targets = [1, 0.9, 0.96, 0.8, 0.86, 1].map((f, i) => at(baseRange * f, (i % 2 ? 1 : -1) * 0.04));
+    else if (move.shape === 'fork') targets = six.map(i => at(baseRange * (1 - (i >> 1) * 0.1), i % 2 ? move.spread : -move.spread));
+    else if (move.shape === 'circle') {
+      const r = move.radius * Math.sqrt(widen) * 0.75, [cx, cz] = at(baseRange);
+      targets = six.map(i => [cx + Math.sin(aim + i * 1.05) * r, cz + Math.cos(aim + i * 1.05) * r]);
+      flight = { dur: 0.3, lift: 1.1 };
+    } else if (move.shape === 'thrown') {
+      targets = [0, -1, 1, -2, 2, 0.5].map(i => at(baseRange, i * 0.07));
+      flight = { dur: 0.36, lift: 0.1 };
+    } else {
+      const half = Math.min(1.25, Math.acos(Math.max(-0.5, Math.min(0.98, hitCos))));
+      targets = [-1, 1, -0.33, 0.33, -0.66, 0.66].map(f => at(baseRange * 0.95, f * half));
+    }
+    flingMotes(paid, targets, flight);
+  }
 
   if (mark === 'spiral' && !beam) weaponTrail('drill', player.x, player.z, player.angle, baseRange, hue, player.swingDir);
 

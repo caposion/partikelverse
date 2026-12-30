@@ -23,6 +23,7 @@ export function toggleDeviceMode() {
 }
 
 // Angriff: kurz = leichter Schlag, gehalten = schwerer Schlag. Ausgelöst wird immer erst beim Loslassen.
+const TAP_MS = 180;
 function aimNearest() {
   const p = state.player;
   if (!state.enemies.length) return;
@@ -30,11 +31,11 @@ function aimNearest() {
   p.angle = Math.atan2(best.x - p.x, best.z - p.z);
 }
 
-function release(aimed) {
+// Kein Zielautomatismus: ohne Ziehen geht der Schlag dorthin, wohin die Figur schaut
+function release() {
   if (!state.chargeStart) return;
   const heavy = performance.now() - state.chargeStart >= state.player.mods.chargeMs;
   state.chargeStart = 0;
-  if (!aimed) aimNearest();
   if (state.player.attackCd > 0 || state.player.stanceLock > 0) state.buffered = { heavy, angle: state.player.angle, t: 0.35 };
   else doLmbAttack(heavy);
 }
@@ -90,11 +91,14 @@ function bindJoystick(baseId, knobId, zoneId, stateObj, isAttack) {
     e.stopPropagation();
     if (isAttack) {
       const pull = Math.hypot(stateObj.dx, stateObj.dy);
+      // Kurzes Antippen: leichtes Verrutschen des Fingers lenkt nicht und bricht nichts ab
+      const tap = e.timeStamp - stateObj.downAt < TAP_MS && pull < 0.6;
       // Stick zurück in die Mitte ziehen bricht den Angriff ab
-      if (e.type !== 'pointerup' || (stateObj.moved && pull < 0.2)) state.chargeStart = 0;
+      if (e.type !== 'pointerup' || (!tap && stateObj.moved && pull < 0.2)) state.chargeStart = 0;
       else {
-        if (stateObj.moved) state.player.angle = Math.atan2(stateObj.dx, stateObj.dy);
-        release(stateObj.moved);
+        if (tap) state.player.angle = stateObj.facing;
+        else if (stateObj.moved) state.player.angle = Math.atan2(stateObj.dx, stateObj.dy);
+        release();
       }
     }
     stateObj.active = false; stateObj.dx = 0; stateObj.dy = 0;
@@ -108,7 +112,7 @@ function bindJoystick(baseId, knobId, zoneId, stateObj, isAttack) {
       if (area === zone) summon(e);
       base.classList.add('live');
       stateObj.active = true; stateObj.id = e.pointerId; stateObj.moved = false;
-      if (isAttack) state.chargeStart = performance.now();
+      if (isAttack) { state.chargeStart = performance.now(); stateObj.facing = state.player.angle; stateObj.downAt = e.timeStamp; }
       update(e.clientX, e.clientY);
     });
     area.addEventListener('pointermove', e => {
@@ -149,7 +153,7 @@ export function initControls() {
     if (e.button === 2) doRmbConstruct();
   });
 
-  window.addEventListener('mouseup', e => { if (e.button === 0) release(true); });
+  window.addEventListener('mouseup', e => { if (e.button === 0) release(); });
 
   window.addEventListener('wheel', e => {
     if (state.gameState !== 'playing' || state.deviceMode !== 'desktop') return;

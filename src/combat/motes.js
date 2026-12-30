@@ -33,16 +33,40 @@ function drop(total, x, z) {
       || ((amount < 2 || state.motes.length >= LIMIT) && loose.length
         ? loose.reduce((a, b) => (Math.hypot(a.tx - tx, a.tz - tz) < Math.hypot(b.tx - tx, b.tz - tz) ? a : b)) : null);
     if (near) { near.amount += amount; continue; }
-    const mesh = new THREE.Group();
-    for (let i = 0; i < 3; i++) {
-      const bit = makeParticle(state.currentEval, i, 0.8);
-      bit.position.set((i - 1) * 0.16, i === 1 ? 0.1 : 0, (i % 2) * 0.14);
-      mesh.add(bit);
-    }
     const sx = p.x + Math.sin(p.angle) * 0.8, sz = p.z + Math.cos(p.angle) * 0.8;
-    mesh.position.set(sx, 1.4 + (p.h || 0), sz); dynamicGroup.add(mesh);
-    state.motes.push({ mesh, amount, x: sx, z: sz, tx, tz, sx, sz, sy: mesh.position.y, t: 0, dur: 0.3 + Math.random() * 0.2, recall: false });
+    spawnMote(amount, sx, sz, tx, tz, 0.3 + Math.random() * 0.2, 0.7);
   }
+}
+
+// Angriffspartikel fliegen mit dem Schlag mit: jedes zu seinem Endpunkt im Trefferbereich
+export function flingMotes(total, targets, { dur = 0.24, lift = 0.15 } = {}) {
+  const p = state.player;
+  if (!(total > 0) || !targets.length) return;
+  const n = Math.max(1, Math.min(targets.length, Math.round(total / 2)));
+  const sx = p.x + Math.sin(p.angle) * 0.8, sz = p.z + Math.cos(p.angle) * 0.8;
+  for (let k = 0; k < n; k++) {
+    const amount = total / n, spot = { x: targets[k][0] + (Math.random() - 0.5) * 0.3, z: targets[k][1] + (Math.random() - 0.5) * 0.3 };
+    clampInside(spot, 0.9);
+    let { x: tx, z: tz } = spot;
+    for (let i = 0; i < 16 && blocked(tx, tz); i++) { tx += (p.x - tx) * 0.12; tz += (p.z - tz) * 0.12; }
+    const loose = state.motes.filter(m => !m.recall);
+    if (state.motes.length >= LIMIT && loose.length) {
+      loose.reduce((a, b) => (Math.hypot(a.tx - tx, a.tz - tz) < Math.hypot(b.tx - tx, b.tz - tz) ? a : b)).amount += amount;
+      continue;
+    }
+    spawnMote(amount, sx, sz, tx, tz, dur * (0.9 + Math.random() * 0.2), lift);
+  }
+}
+
+function spawnMote(amount, sx, sz, tx, tz, dur, lift) {
+  const mesh = new THREE.Group();
+  for (let i = 0; i < 3; i++) {
+    const bit = makeParticle(state.currentEval, i, 0.8);
+    bit.position.set((i - 1) * 0.16, i === 1 ? 0.1 : 0, (i % 2) * 0.14);
+    mesh.add(bit);
+  }
+  mesh.position.set(sx, 1.4 + (state.player.h || 0), sz); dynamicGroup.add(mesh);
+  state.motes.push({ mesh, amount, x: sx, z: sz, tx, tz, sx, sz, sy: mesh.position.y, t: 0, dur, lift, recall: false });
 }
 
 // Ruft alles Lose zurück, auch Reste, die noch nicht auf dem Boden angekommen sind
@@ -93,7 +117,7 @@ export function updateMotes(dt) {
     const k = Math.min(1, m.t / m.dur);
     m.x = m.sx + (m.tx - m.sx) * k; m.z = m.sz + (m.tz - m.sz) * k;
     const floor = groundY(m.tx, m.tz) + 0.16;
-    m.mesh.position.set(m.x, m.sy + (floor - m.sy) * k + Math.sin(Math.PI * k) * 0.7 + (k === 1 ? Math.sin(m.t * 3 + i) * 0.04 : 0), m.z);
+    m.mesh.position.set(m.x, m.sy + (floor - m.sy) * k + Math.sin(Math.PI * k) * m.lift + (k === 1 ? Math.sin(m.t * 3 + i) * 0.04 : 0), m.z);
     m.mesh.rotation.y += dt * (k < 1 ? 9 : 0.8);
   }
 }
