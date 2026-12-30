@@ -7,7 +7,10 @@ import { addEffect } from './effects.js';
 import { spawnFct, sfx } from '../ui/hud.js';
 import { coverTop, groundY } from '../world/terrain.js';
 import { HELPER, isForged, armMark } from './strikeMarks.js';
-import { LICHT_LEGS, legKey, runLicht } from './legLicht.js';
+import { runLicht } from './legLicht.js';
+import { runRiss } from './legRiss.js';
+import { isMoreLeg, runMore } from './legMore.js';
+import { LEG_MOVES, legKey } from '../data/legMoves.js';
 
 const THREE = window.THREE;
 
@@ -24,8 +27,8 @@ export const ROUTES = {
   thread:    { leg: ['FADEN', 'Faden zur nächsten Wand oder Deckung und heranziehen, Prismen in Laufrichtung zuerst', 9, 14, 0.7], arm: ['ZUG', 'Faden-Zug: reißt den nächsten Gegner heran und lähmt ihn', 14, 20] }
 };
 
-// Lichtenberg auf den Beinen verzweigt sich je nach Element anders
-Object.entries(LICHT_LEGS).forEach(([elem, leg]) => { ROUTES['licht_' + elem] = { leg }; });
+// Zeichen auf den Beinen: je Element eine eigene Bewegung
+Object.entries(LEG_MOVES).forEach(([key, leg]) => { ROUTES[key] = { leg }; });
 
 // Ab gen 4 hilft der linke Arm: eigene Fähigkeiten (h_…), der rechte Arm ist die Waffe
 const HELP_COST = { riss: 20, lichtenberg: 22, spiral: 20, ring: 18, wabe: 20, leit: 14, impuls: 20 };
@@ -44,7 +47,7 @@ export function routeOf(ev) {
 export function resetRouting() {
   state.smokes = []; state.trails = [];
   Object.assign(state.player, { hiveT: 0, leaping: false });
-  Object.assign(state.player, { perch: null, glideT: 0, leapT: 0, leapMax: 0, slam: 0, armCd: 0, noBlockT: 0 });
+  Object.assign(state.player, { legAgain: null, perch: null, glideT: 0, leapH: 0, leapT: 0, leapMax: 0, slam: 0, armCd: 0, noBlockT: 0 });
 }
 
 export function inSmoke(x, z) {
@@ -116,9 +119,15 @@ const innateType = (zone, ev) => {
   return m && m !== 'none' ? markType(m, ev.t1.elem) : null;
 };
 
+// Welches Zeichen liegt gerade auf den Beinen?
+export function legsMark() {
+  const own = state.currentEval.raw.gen >= 3 && state.player.zones?.legs?.m;
+  return state.player.ink?.legs || (own && own !== 'none' ? own : null);
+}
+
 export function legsType() {
   const ev = state.currentEval;
-  return legKey(inkType(state.player.ink?.legs, ev.t1.elem) || innateType('legs', ev) || routeOf(ev).legs, ev.t1.elem);
+  return legKey(legsMark(), inkType(state.player.ink?.legs, ev.t1.elem) || innateType('legs', ev) || routeOf(ev).legs, ev.t1.elem);
 }
 
 // side: 'rightArm' oder 'leftArm'. Den linken Arm gibt es erst mit Tätowierung.
@@ -131,6 +140,8 @@ export function armType(side = 'rightArm') {
   const own = inkType(state.player.ink?.[side], ev.t1.elem);
   return own || innateType(side, ev) || (side === 'rightArm' ? routeOf(ev).arms : null);
 }
+
+const legHelpers = { around, hit: hitWith, smokeWall, ring, pull: pullTo, anchor: threadAnchor };
 
 // Beine. mx/mz: Laufrichtung (normiert)
 export function legRoute(type, mx, mz, api) {
@@ -166,8 +177,12 @@ export function legRoute(type, mx, mz, api) {
     sfx.crack(); ring(p.x, p.z, 2.6, state.currentEval.colorHex);
     around(p.x, p.z, 2.6, (en, nx, nz) => hitWith(api, en, 14 * p.mods.damageMult, nx * 12, nz * 12, 'DÜSE!'));
     dash(34, 0.16);
-  } else if (type.startsWith('licht_')) {
-    runLicht(type.slice(6), mx, mz, api, { around, hit: hitWith, smokeWall, ring });
+  } else if (type.startsWith('riss_')) {
+    runRiss(type.slice(5), mx, mz, api, legHelpers);
+  } else if (type.startsWith('lichtenberg_')) {
+    runLicht(type.slice(12), mx, mz, api, legHelpers);
+  } else if (isMoreLeg(type)) {
+    runMore(type, mx, mz, api, legHelpers);
   } else if (type === 'licht') {
     sfx.electric(); dash(24, 0.36); state.trails.push({ t: 0.36, kind: 'zig', hit: new Set(), mx, mz, side: 1, next: 0 });
   } else if (type === 'ringer') {
@@ -449,7 +464,7 @@ export function updateRouting(dt, api) {
       }
       around(p.x, p.z, 1.3, en => { if (!t.hit.has(en)) { t.hit.add(en); hitWith(api, en, 14 * p.mods.damageMult, 0, 0, 'ZICKZACK'); } });
       if (t.t <= 0) state.trails.splice(i, 1);
-    } else if (t.kind === 'licht') {
+    } else if (t.kind === 'licht' || t.kind === 'leg') {
       if (!t.step(dt)) state.trails.splice(i, 1);
     } else if (t.kind === 'ward') {
       // Abwehrwelle: Geschosse in Reichweite verpuffen
@@ -494,11 +509,13 @@ export function updateRouting(dt, api) {
   // Sprungbogen
   if (p.leapT > 0) {
     p.leapT -= dt;
-    if (p.leapT <= 0 && ['structure', 'ringer'].includes(legsType())) {
+    // Nach einem Bein-Sprung nicht in einer Deckung stecken bleiben
+    if (p.leapT <= 0 && (['structure', 'ringer'].includes(legsType()) || legsType().includes('_'))) {
       const under = state.covers.find(c => c.alive && Math.abs(p.x - c.x) < c.w / 2 && Math.abs(p.z - c.z) < c.d / 2);
       if (under) climbOnto(under);
     }
-    playerGroup.position.y = (p.h || 0) + Math.sin(Math.PI * (1 - Math.max(0, p.leapT) / p.leapMax)) * 2.6;
+    playerGroup.position.y = (p.h || 0) + Math.sin(Math.PI * (1 - Math.max(0, p.leapT) / p.leapMax)) * (p.leapH || 2.6);
+    if (p.leapT <= 0) p.leapH = 0;
     if (p.leapT <= 0 && p.slam) {
       const big = p.slam === 2, r = big ? 5 : 3;
       p.slam = 0; sfx.crack(); ring(p.x, p.z, r, big ? state.currentEval.colorHex : 0xd8dde6); state.shakeIntensity = Math.max(state.shakeIntensity, 0.6);

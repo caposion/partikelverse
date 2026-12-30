@@ -7,6 +7,7 @@ import { traitLines, DENSITY } from './traits.js';
 import { weaponKindOf, WEAPON_NAMES } from './weaponKinds.js';
 import { WEGE, MATERIALS } from './wege.js';
 import { CHEST_REACTION, HEAD_SIGHT } from './markEffects.js';
+import { legTitle } from './legMoves.js';
 import { FORM_NAMES, STYLES, FLAVOR, SPECIAL_COLORS } from './forms.js';
 
 export function mulberry32(a) {
@@ -44,8 +45,8 @@ export function zonesToRunMarks(zones, gen) {
 const ZONE_NAMES = { head: 'Kopf', torso: 'Brust', rightArm: 'Rechter Arm', leftArm: 'Linker Arm', legs: 'Beine' };
 function markLines(zones, elem, gen) {
   const glide = ['water', 'metal', 'bio', 'frost'].includes(elem);
-  const branch = { fire: 'Funkensprung', water: 'Delta', smoke: 'Verästeln', acoustic: 'Nachhall', frost: 'Eisblume', bio: 'Wurzellauf', mind: 'Spaltbild', metal: 'Bruchlinie', crystal: 'Splitterbahn' }[elem] || 'Zickzack-Sprint';
-  const legs = { riss: 'Düsensprung', lichtenberg: branch, spiral: glide ? 'Gleiten' : 'Schwebe', ring: 'Ringsprung', wabe: 'Sprung mit Aufschlag', leit: 'Faden-Zug' };
+  const fallback = { riss: 'Düsensprung', lichtenberg: 'Zickzack-Sprint', spiral: glide ? 'Gleiten' : 'Schwebe', ring: 'Ringsprung', wabe: 'Sprung mit Aufschlag', leit: 'Faden-Zug', impuls: elem === 'fire' ? 'Schub' : 'Blitz-Sprint' };
+  const legs = Object.fromEntries(Object.entries(fallback).map(([m, name]) => [m, legTitle(m, elem) || name]));
   const arm = { riss: 'Düsenstoß', lichtenberg: 'Kettenfäden', spiral: glide ? 'Peitsche' : 'Nebel', ring: 'Wurfring', wabe: 'Klaue', leit: 'Zug' };
   const weapon = { riss: ' Die Waffe stößt härter.', lichtenberg: ' Schläge springen auf Nachbarn.', spiral: ' Schläge reichen weiter.' };
   return Object.entries(zones).filter(([, z]) => z.m !== 'none').map(([id, z]) => {

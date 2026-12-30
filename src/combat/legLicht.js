@@ -9,21 +9,7 @@ import { groundY } from '../world/terrain.js';
 
 const THREE = window.THREE;
 
-// Gleiche Kosten und Abklingzeit wie der Zickzack
-const leg = (name, text) => [name, text, 14, 20, 1.1];
-export const LICHT_LEGS = {
-  fire: leg('FUNKENSPRUNG', 'Drei kurze Sätze, von jedem Absprung zweigen Feuerspuren ab'),
-  water: leg('DELTA', 'Gleiten, die Spur teilt sich wie ein Flusslauf und bremst'),
-  smoke: leg('VERÄSTELN', 'Du löst dich auf und tauchst weiter vorn wieder auf'),
-  acoustic: leg('NACHHALL', 'Sprint, von deiner Bahn zweigen Schallstöße ab'),
-  frost: leg('EISBLUME', 'Du schlitterst, Eisäste wachsen zur Seite und bremsen'),
-  bio: leg('WURZELLAUF', 'Sprint, Ranken zweigen ab und halten Gegner fest'),
-  mind: leg('SPALTBILD', 'Zwei Trugbilder zweigen ab und lenken Gegner'),
-  metal: leg('BRUCHLINIE', 'Stampfschritt, Risse laufen nach vorn'),
-  crystal: leg('SPLITTERBAHN', 'Sprint in scharfen Winkeln, Kristalle bleiben stehen')
-};
 
-export const legKey = (type, elem) => (type === 'licht' && LICHT_LEGS[elem] ? `licht_${elem}` : type);
 
 // Richtung (mx, mz) um a drehen
 const turn = (mx, mz, a) => [mx * Math.cos(a) + mz * Math.sin(a), mz * Math.cos(a) - mx * Math.sin(a)];

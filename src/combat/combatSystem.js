@@ -1231,7 +1231,8 @@ function routeApi() {
     damage: (en, dmg, kind, kx, kz, label) => damageEnemy(en, dmg, kind, kx, kz, !!label, label),
     stun: (en, t) => { if (state.enemies.includes(en) && en.ai) stun(en, t); },
     shockPuddle: pd => triggerPuddleInteraction(pd, 'electric'),
-    element: (en, dmg) => elementStatus(en, dmg, true, false)
+    element: (en, dmg) => elementStatus(en, dmg, true, false),
+    hitCover: (cv, dmg) => damageCover(cv, dmg, false)
   };
 }
 
@@ -1245,7 +1246,10 @@ function payRoute(cost) {
 
 export function doDash() {
   const { player, currentEval, keys, joyMove } = state;
-  if (state.gameState !== 'playing' || player.dashCd > 0 || player.stunTimer > 0) return;
+  if (state.gameState !== 'playing' || player.stunTimer > 0) return;
+  // Manche Bewegungen haben einen zweiten Druck (zurück, zweiter Sprung)
+  if (player.legAgain) { player.legAgain(); return; }
+  if (player.dashCd > 0) return;
   sfx.init();
   const type = legsType(), leg = ROUTES[type].leg;
   if (!payRoute(leg)) return;

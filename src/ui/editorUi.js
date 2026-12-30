@@ -11,7 +11,7 @@ import { HAIR_STYLES, BEARD_STYLES } from '../world/hair.js';
 import { HEADGEAR } from '../data/appearance.js';
 import { syncStageVisuals } from '../combat/evolution.js';
 import { ROUTES, routeOf, markType } from '../combat/routing.js';
-import { legKey } from '../combat/legLicht.js';
+import { legKey } from '../data/legMoves.js';
 import { STRIKE } from '../combat/strikeMarks.js';
 import { sfx, showToast, renderCharCards } from './hud.js';
 
@@ -29,7 +29,7 @@ function bodyType(ev, zone) {
     return zone === 'leftArm' && own && own !== 'none' ? 'h_' + own : null;
   }
   const m = ev.raw.gen >= 3 && ev.raw.zones?.[zone]?.m;
-  if (m && m !== 'none') return zone === 'legs' ? legKey(markType(m, ev.t1.elem), ev.t1.elem) : markType(m, ev.t1.elem);
+  if (m && m !== 'none') return zone === 'legs' ? legKey(m, markType(m, ev.t1.elem), ev.t1.elem) : markType(m, ev.t1.elem);
   return zone === 'legs' ? routeOf(ev).legs : zone === 'rightArm' ? routeOf(ev).arms : null;
 }
 

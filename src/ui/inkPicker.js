@@ -4,7 +4,7 @@ import { INKS, INK_ZONES } from '../progress.js';
 import { MARK_NAMES } from '../data/universeData.js';
 import { EYE, HEART } from '../data/organs.js';
 import { ROUTES, inkType, legsType, armType } from '../combat/routing.js';
-import { legKey } from '../combat/legLicht.js';
+import { legKey } from '../data/legMoves.js';
 import { STRIKE, HELPER, markKey, armMark, isForged } from '../combat/strikeMarks.js';
 
 export function setInk(p, zone, mark) {
@@ -26,7 +26,7 @@ function ability(zone, mark) {
     return entry ? { name: entry[0], text: entry[1] } : null;
   }
   let type = mark ? inkType(mark, elem) : zone === 'legs' ? legsType() : armType(zone);
-  if (zone === 'legs' && type) type = legKey(type, elem);
+  if (zone === 'legs' && type && mark) type = legKey(mark, type, elem);
   if (!type) return null;
   const r = ROUTES[type][zone === 'legs' ? 'leg' : 'arm'];
   return { name: r[0], text: r[1] };
