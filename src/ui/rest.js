@@ -3,9 +3,11 @@ import { state } from '../state.js';
 import { getCharById, MARK_NAMES, ZONES } from '../data/universeData.js';
 import {
   save, levelUp, levelCost, MAX_LEVEL, slotsFor, nextSlotAt, markCount, storyChar,
-  openZones, addMark, NEW_MARKS, TATTOOS, saveRun, hpBonus
+  openZones, addMark, NEW_MARKS, INKS, INK_ZONES, saveRun, hpBonus
 } from '../progress.js';
 import { sfx, updateHud, showToast } from './hud.js';
+import { renderInkPicker, setInk } from './inkPicker.js';
+import { syncStageVisuals } from '../combat/evolution.js';
 
 const el = id => document.getElementById(id);
 
@@ -59,7 +61,7 @@ function render() {
   state.story.res = s.res;
   const cost = levelCost(s.level), slots = slotsFor(s.level), used = markCount(storyChar(ch).zones);
   el('restStats').textContent = `Charakter-Level ${s.level} · ✦ ${s.res} Resonanz · Male ${used}/${slots}`;
-  el('restSaveInfo').textContent = `${savedAt ? `Gespeichert um ${savedAt}. ` : ''}Stand: Gebiet ${s.point}, Stufe ${p.stage}, Level ${s.level}, ✦ ${s.res}${p.mods.badges.length ? `, ${p.mods.badges.join(', ')}` : ''}.`;
+  el('restSaveInfo').textContent = `${savedAt ? `Gespeichert um ${savedAt}. ` : ''}Stand: Gebiet ${s.point}, Stufe ${p.stage}, Level ${s.level}, ✦ ${s.res}${p.mods.badges.length ? `, ${p.mods.badges.join(', ')}` : ''}${Object.entries(p.ink || {}).map(([z, m]) => `, ${INKS[m].title} (${INK_ZONES[z]})`).join('')}.`;
 
   const up = el('btnLevelUp');
   up.textContent = s.level >= MAX_LEVEL ? 'Höchstes Level' : `Level ${s.level + 1} für ✦ ${cost}`;
@@ -70,23 +72,20 @@ function render() {
     p.maxHp += 5; p.hp = p.maxHp; saveRun();
     sfx.levelUp(); render();
   };
-  const next = nextSlotAt(s.level), unlock = TATTOOS.filter(t => t.level > s.level).sort((a, b) => a.level - b.level)[0];
+  const next = nextSlotAt(s.level), unlock = Object.values(INKS).find(i => i.level > s.level);
   el('restNext').textContent = [`Jedes Level: +5 Leben (jetzt +${hpBonus(s.level)})`,
-    next ? `neues Mal ab Level ${next}` : '', unlock ? `${unlock.title.split(' ')[0]} ab Level ${unlock.level}` : ''].filter(Boolean).join(' · ');
+    next ? `neues Mal ab Level ${next}` : '', unlock ? `${unlock.title}-Tattoo ab Level ${unlock.level}` : ''].filter(Boolean).join(' · ');
 
   // Tätowierer: eine Tätowierung je Ruheort
-  const free = TATTOOS.filter(t => t.level <= s.level && !st.tattoos.includes(t.id));
+  const free = Object.values(INKS).some(i => i.level <= s.level);
   const used2 = st.tattooedAt === s.point;
-  el('restTattoos').innerHTML = used2 ? '<div class="text-[11px] text-slate-400">Für diesen Ruheort bist du fertig.</div>'
-    : free.length ? free.map(t => card(t.id, t.title, t.desc)).join('')
-      : `<div class="text-[11px] text-slate-400">${s.level < 2 ? 'Die erste Tätowierung gibt es ab Charakter-Level 2.' : 'Keine neue Tätowierung verfügbar.'}</div>`;
-  el('restTattoos').querySelectorAll('[data-pick]').forEach(b => {
-    b.onclick = () => {
-      const t = TATTOOS.find(x => x.id === b.dataset.pick);
-      t.apply(p); st.tattoos.push(t.id); st.tattooedAt = s.point; saveRun();
-      if (p.model) p.model.applyMarkVisuals(p.runMarks);
-      sfx.parry(); showToast(`Gestochen: ${t.title}`); render();
-    };
+  if (used2) el('restTattoos').innerHTML = '<div class="text-[11px] text-slate-400">Für diesen Ruheort bist du fertig.</div>';
+  else if (!free) el('restTattoos').innerHTML = '<div class="text-[11px] text-slate-400">Die erste Tätowierung gibt es ab Charakter-Level 2.</div>';
+  else renderInkPicker(el('restTattoos'), s.level, (zone, mark) => {
+    setInk(p, zone, mark); st.tattooedAt = s.point; saveRun();
+    if (p.model) p.model.applyMarkVisuals(p.runMarks, p.ink);
+    syncStageVisuals();
+    sfx.parry(); showToast(`Gestochen: ${INKS[mark].title} (${INK_ZONES[zone]})`); render();
   });
 
   const zones = openZones(ch);
@@ -94,7 +93,7 @@ function render() {
     ? (nextSlotAt(s.level) ? `Alle Plätze belegt. Der nächste kommt mit Level ${nextSlotAt(s.level)}.` : 'Alle Plätze belegt.')
     : 'Keine freie Körperstelle mehr.';
   // Punkt am Reiter: hier gibt es gerade etwas zu tun
-  const todo = { level: !up.disabled, tattoo: !used2 && free.length > 0, mark: zones.length > 0, save: false };
+  const todo = { level: !up.disabled, tattoo: !used2 && free, mark: zones.length > 0, save: false };
   const names = { level: 'Aufsteigen', tattoo: 'Tätowieren', mark: 'Male', save: 'Speichern' };
   Object.keys(names).forEach(t => { el(`restTab-${t}`).textContent = todo[t] ? `${names[t]} •` : names[t]; });
   el('restMarks').innerHTML = zones.flatMap(z => NEW_MARKS[z].map(([m, label]) => card(`${z}:${m}`, `${ZONES[z]}: ${MARK_NAMES[m]}`, label))).join('');
@@ -102,7 +101,7 @@ function render() {
     b.onclick = () => {
       const [z, m] = b.dataset.pick.split(':');
       addMark(z, m); saveRun();
-      if (p.model) p.model.applyMarkVisuals(p.runMarks);
+      if (p.model) p.model.applyMarkVisuals(p.runMarks, p.ink);
       sfx.levelUp(); showToast(`${MARK_NAMES[m]} bleibt für immer`); render();
     };
   });
