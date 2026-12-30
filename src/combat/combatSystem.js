@@ -17,7 +17,7 @@ import { buildCharacterMesh } from '../world/characterMesh.js';
 import { sfx, spawnFct, flashActionEl, showEndScreen } from '../ui/hud.js';
 import { note } from './memory.js';
 import { groundY, applyHeight, coverTop } from '../world/terrain.js';
-import { ROUTES, routeOf, legRoute, armRoute, updateRouting, resetRouting, inSmoke, smokeWall } from './routing.js';
+import { ROUTES, legsType, armType, legRoute, armRoute, updateRouting, resetRouting, inSmoke, smokeWall } from './routing.js';
 import { initEnemyAI, updateEnemyAI, updateIcons, resolveHit, stun } from './ai.js';
 import { elementAttack, slashTrail, updateEffects, dissolve, addEffect } from './effects.js';
 import { setPlayerStage, addResonanz, openPragungModal, updateWeaponVisual } from './evolution.js';
@@ -732,7 +732,7 @@ export function doLmbAttack(heavy = false) {
   if (heavy && tier === 'low' && !pure) spawnVeil(player.x + dirX * 2.6, player.z + dirZ * 2.6);
   if (coated) spawnDecal(player.x + dirX * 2.4, player.z + dirZ * 2.4, 1.3, elem === 'fire' ? 0xea580c : currentEval.accentHex, 1.2);
 
-  const hasRing = player.runMarks.chest === 'ring';
+  const hasRing = player.runMarks.chest === 'ring' || player.ink?.chest === 'ring';
   if (hasRing) {
     const ring = new THREE.Mesh(new THREE.RingGeometry(0.6, 3.6, 24), new THREE.MeshBasicMaterial({ color: currentEval.colorHex, transparent: true, opacity: 0.55, side: THREE.DoubleSide }));
     ring.rotation.x = -Math.PI / 2; ring.position.set(player.x, 0.18 + (player.h || 0), player.z);
@@ -989,7 +989,7 @@ export function doDash() {
   const { player, currentEval, keys, joyMove } = state;
   if (state.gameState !== 'playing' || player.dashCd > 0 || player.stunTimer > 0) return;
   sfx.init();
-  const type = routeOf(currentEval).legs, leg = ROUTES[type].leg;
+  const type = legsType(), leg = ROUTES[type].leg;
   if (!payRoute(leg)) return;
   player.stats.dashes++; note('dash'); flashActionEl('actDash');
 
@@ -1007,16 +1007,17 @@ export function doDash() {
   spawnBurst(player.x, 0.2, player.z, currentEval.colorHex, 9, 4, 0.3, 1.0);
 }
 
-export function doArm() {
-  const { player, currentEval } = state;
-  if (state.gameState !== 'playing' || player.armCd > 0 || player.stunTimer > 0) return;
+export function doArm(side = 'rightArm') {
+  const { player, currentEval } = state, cd = side === 'leftArm' ? 'armCd2' : 'armCd';
+  if (state.gameState !== 'playing' || player[cd] > 0 || player.stunTimer > 0) return;
+  const type = armType(side);
+  if (!type) return; // linker Arm ohne Tätowierung
   if (player.stage < 2) { spawnFct('🔒 ARM-ROUTING AB STUFE 2!', player.x, 2.6, player.z, '#fbbf24', 13); return; }
   sfx.init();
-  const type = routeOf(currentEval).arms;
   if (!payRoute(ROUTES[type].arm)) return;
-  player.armCd = 3.0;
+  player[cd] = 3.0;
   player.aimLock = 0.45;
-  player.swingMax = player.swing = 0.42; player.swingDir = 1; player.swingHeavy = false; player.swingId++;
+  player.swingMax = player.swing = 0.42; player.swingDir = side === 'leftArm' ? -1 : 1; player.swingHeavy = false; player.swingId++;
   armRoute(type, routeApi());
 }
 
@@ -1086,10 +1087,11 @@ export function updateCombatStep(dt) {
   if (player.comboTimer > 0) player.comboTimer -= dt;
   if (player.blocking) player.blockAge += dt;
   // Knöpfe ausgrauen, wenn die Partikel nicht reichen
-  const legs = ROUTES[routeOf(currentEval).legs].leg, arms = ROUTES[routeOf(currentEval).arms].arm;
+  const legs = ROUTES[legsType()].leg, arms = ROUTES[armType()].arm, left = armType('leftArm');
   const short = (ids, amount) => ids.forEach(id => document.getElementById(id).classList.toggle('noparts', player.pool < amount));
   short(['mobDashBtn', 'actDash'], particleCost(legs[3] * player.mods.dashCost) * 0.75);
   short(['mobArmBtn'], particleCost(arms[3] * player.mods.dashCost) * 0.75);
+  if (left) short(['mobArm2Btn'], particleCost(ROUTES[left].arm[3] * player.mods.dashCost) * 0.75);
   short(['mobRmbBtn', 'actRmb'], particleCost(20 * player.mods.constructCost));
   short(['mobSymBtn', 'actSym'], particleCost(SYM_COST));
   if (player.symCd > 0) player.symCd -= dt;
@@ -1139,7 +1141,7 @@ export function updateCombatStep(dt) {
     player.dashTimer -= dt; player.vx = player.dashVx * part; player.vz = player.dashVz * part;
   } else if (Math.hypot(mx, mz) > 0.08) {
     const l = Math.hypot(mx, mz), sp = currentEval.speed * (player.stance === 0 ? 0.92 : 1.0) * (player.blocking ? 0.4 : state.chargeStart || (state.fusion && state.fusion.phase === 'fuse') ? 0.6 : 1)
-      * (routeOf(currentEval).legs === 'water' && state.covers.some(cv => !cv.alive && Math.abs(player.x - cv.x) < cv.w / 2 + 0.7 && Math.abs(player.z - cv.z) < cv.d / 2 + 0.7) ? 0.6 : 1)
+      * (legsType() === 'water' && state.covers.some(cv => !cv.alive && Math.abs(player.x - cv.x) < cv.w / 2 + 0.7 && Math.abs(player.z - cv.z) < cv.d / 2 + 0.7) ? 0.6 : 1)
       ;
     player.vx = (mx / l) * sp; player.vz = (mz / l) * sp;
   } else {
