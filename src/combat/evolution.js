@@ -10,6 +10,15 @@ export function updateWeaponVisual() {
   const { player, currentEval } = state;
   if (!player.model || !currentEval) return;
   const wm = player.model.weaponMesh;
+  if (currentEval.raw.gen >= 2) {
+    // Kern: blanke Waffe · Balance: leichter Überzug · Überzug: ganz umhüllt, immer im Primär-Element
+    const st = player.stance;
+    wm.scale.set(...[[1.15, 1.05, 1.1], [1, 1, 1], [1.2, 1.1, 1.15]][st]);
+    player.model.shieldMesh.material.opacity = st === 0 ? Math.max(0.08, 0.28 * player.mods.blockMult) : st === 1 ? 0.08 : 0;
+    wrap(wm, st, currentEval.colorHex);
+    coat(player.model, st === 2 ? currentEval.colorHex : null);
+    return;
+  }
   if (player.stance === 0) {
     wm.scale.set(1.15, 1.05, 1.1);
     if (wm.material && wm.material.color) wm.material.color.setHex(0xc3ccd8); // blanker Stahl
@@ -24,6 +33,21 @@ export function updateWeaponVisual() {
     player.model.shieldMesh.material.opacity = 0.0;
   }
   coat(player.model, player.stance === 2 ? currentEval.accentHex : null);
+}
+
+// Elementschicht in Waffenform (ab gen 2)
+function wrap(weapon, stance, color) {
+  if (!weapon.userData.shells) {
+    const THREE = window.THREE, mat = new THREE.MeshBasicMaterial({ color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+    const parts = [];
+    weapon.traverse(o => { if (o.material === weapon.material) parts.push(o); });
+    weapon.userData.shells = parts.map(p => { const m = new THREE.Mesh(p.geometry, mat); p.add(m); return m; });
+  }
+  weapon.userData.shells.forEach(m => {
+    m.visible = stance > 0;
+    m.scale.setScalar(stance === 2 ? 1.4 : 1.12);
+    m.material.opacity = stance === 2 ? 0.75 : 0.28;
+  });
 }
 
 // Überzug: leuchtender Elementmantel um die ganze Waffe
