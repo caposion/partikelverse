@@ -4,6 +4,7 @@ import { dynamicGroup } from '../world/arena3d.js';
 import { flat, ball } from '../world/comicStyle.js';
 import { addEffect } from './effects.js';
 import { inSmoke, smokeBetween } from './routing.js';
+import { marker, clearMarkers } from './markers.js';
 import { spawnFct, sfx } from '../ui/hud.js';
 
 const THREE = window.THREE;
@@ -16,12 +17,12 @@ const elem = () => state.currentEval?.t1.elem;
 export const eye = () => (state.player.ink?.head === 'auge' ? elem() : null);
 export const heart = () => (state.player.ink?.chest === 'herz' ? elem() : null);
 
-const fresh = () => ({ marks: [], cells: [], calm: 0, still: 0, zapCd: 0, slow: 0, decoy: null, breathArea: null });
+const fresh = () => ({ cells: [], calm: 0, still: 0, zapCd: 0, slow: 0, decoy: null, breathArea: null });
 let s = fresh();
 export const sensesState = () => s;
 
 export function resetSenses() {
-  s.marks.forEach(m => dynamicGroup.remove(m));
+  clearMarkers();
   s.cells.forEach(c => dynamicGroup.remove(c.mesh));
   if (s.decoy) dynamicGroup.remove(s.decoy.mesh);
   state.decoy = null;
@@ -127,13 +128,6 @@ export function enemyTime(en) {
 }
 
 // ---------- Anzeigen, die jedes Bild neu gesetzt werden ----------
-function clearMarks() { s.marks.forEach(m => dynamicGroup.remove(m)); s.marks = []; }
-function mark(mesh, x, y, z) {
-  mesh.position.set(x, y, z); mesh.renderOrder = 20;
-  if (mesh.material) mesh.material.depthTest = false;
-  dynamicGroup.add(mesh); s.marks.push(mesh);
-}
-
 const covered = (a, b) => state.covers.some(c => {
   if (!c.alive) return false;
   for (let i = 1; i < 10; i++) {
@@ -145,23 +139,22 @@ const covered = (a, b) => state.covers.some(c => {
 function show(e) {
   const p = state.player;
   if (e === 'fire') state.enemies.filter(en => inSmoke(en.x, en.z) || smokeBetween(p.x, p.z, en.x, en.z) || covered(p, en))
-    .forEach(en => mark(new THREE.Mesh(ball(0.55), flat(0xff6a1a, 0.7)), en.x, 1.3 + (en.h || 0), en.z));
+    .forEach(en => marker('heat', 0xff6a1a, en.x, 1.3 + (en.h || 0), en.z));
   if (e === 'electric') state.enemies.filter(en => en.ai === 'windup').forEach(en => {
-    const len = RANGED[en.type] ? 13 : 4.2, m = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.05, len), flat(0x38bdf8, 0.75));
-    m.rotation.y = en.angle;
-    mark(m, en.x + Math.sin(en.angle) * len / 2, 0.2 + (en.h || 0), en.z + Math.cos(en.angle) * len / 2);
+    const len = RANGED[en.type] ? 13 : 4.2;
+    const m = marker('lane', 0x38bdf8, en.x + Math.sin(en.angle) * len / 2, 0.2 + (en.h || 0), en.z + Math.cos(en.angle) * len / 2);
+    m.rotation.set(0, en.angle, 0); m.scale.set(1, 1, len);
   });
   if (e === 'acoustic') state.enemies.filter(en => !isDummy(en)).forEach(en => {
     const d = dist(en, p), front = ((en.x - p.x) * Math.sin(p.angle) + (en.z - p.z) * Math.cos(p.angle)) / (d || 1);
     if (front > 0 && d < 10) return;
-    const a = Math.atan2(en.x - p.x, en.z - p.z), m = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.55, 3), flat(0xc4b5fd, 0.9));
-    m.rotation.set(Math.PI / 2, 0, -a);
-    mark(m, p.x + Math.sin(a) * 2.3, 0.5 + (p.h || 0), p.z + Math.cos(a) * 2.3);
+    const a = Math.atan2(en.x - p.x, en.z - p.z);
+    marker('arrow', 0xc4b5fd, p.x + Math.sin(a) * 2.3, 0.5 + (p.h || 0), p.z + Math.cos(a) * 2.3).rotation.set(Math.PI / 2, 0, -a);
   });
   if (e === 'mind') {
     const next = state.enemies.filter(en => !isDummy(en) && en.ai !== 'stunned' && en.ai !== 'recover')
       .sort((a, b) => urge(a) - urge(b))[0];
-    if (next) mark(new THREE.Mesh(new THREE.OctahedronGeometry(0.3, 0), flat(0xf0abfc, 0.95)), next.x, 3.6 + (next.h || 0), next.z);
+    if (next) marker('shard', 0xf0abfc, next.x, 3.6 + (next.h || 0), next.z);
   }
 }
 const urge = en => (en.ai === 'windup' ? 0 : en.ai === 'engage' ? 1 : 2 + Math.max(0, en.atkTimer || 0));
@@ -172,7 +165,7 @@ export function updateSenses(dt, api) {
   if (s.slow > 0) s.slow -= dt;
   if (s.zapCd > 0) s.zapCd -= dt;
   s.still = Math.hypot(p.vx || 0, p.vz || 0) < 0.6 ? s.still + dt : 0;
-  clearMarks();
+  clearMarkers();
   if (e) show(e);
 
   if (e === 'water') state.motes.forEach(m => {
