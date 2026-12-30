@@ -1,7 +1,9 @@
 import { state } from '../state.js';
 import { STAGE_NAMES } from '../data/universeData.js';
 import { praegungChoices } from './memory.js';
-import { TATTOOS, saveRun } from '../progress.js';
+import { saveRun } from '../progress.js';
+import { ROUTES, legsType, armType } from './routing.js';
+import { renderInkPicker, setInk } from '../ui/inkPicker.js';
 import { sfx, showStageBanner, updateHud } from '../ui/hud.js';
 
 export function updateWeaponVisual() {
@@ -49,6 +51,12 @@ export function syncStageVisuals() {
   const show = (id, on) => { document.getElementById(id).style.display = on ? '' : 'none'; };
   ['mobRmbBtn', 'actRmb'].forEach(id => show(id, st >= 3)); // Konstrukt ab Prägung
   ['mobArmBtn', 'armHint'].forEach(id => show(id, st >= 2)); // Arm-Fähigkeit ab Formung
+  ['mobArm2Btn', 'arm2Hint'].forEach(id => show(id, st >= 2 && !!armType('leftArm'))); // zweiter Arm nur tätowiert
+  // Beschriftung folgt den Tätowierungen
+  const text = (ids, t) => ids.forEach(id => { document.getElementById(id).textContent = t; });
+  text(['lblDash', 'mobDashLbl'], ROUTES[legsType()].leg[0]);
+  text(['lblArm', 'mobArmLbl'], ROUTES[armType()].arm[0]);
+  if (armType('leftArm')) text(['lblArm2', 'mobArm2Lbl'], ROUTES[armType('leftArm')].arm[0]);
   ['mobSymBtn', 'actSym'].forEach(id => show(id, st >= 4));
   document.getElementById('lockRec').classList.add('hidden'); // lose Partikel kann man immer rufen
   document.getElementById('actRec').classList.remove('locked');
@@ -111,15 +119,9 @@ export function openPragungModal(fromTraining = false, onWaveAdvance = null) {
 
   const orgChoices = praegungChoices();
 
-  const tattoos = TATTOOS.map(t => ({
-    ...t,
-    warn: t.id === 'spiral' && (player.stance === 0 || currentEval.raw.path === 2) ? 'Konflikt: Schwächt dein KERN-Parade-Fenster!'
-      : t.id === 'wabe' && player.stage === 4 ? 'Achtung: Hebt sofortigen Symbiose-Wechsel teilweise auf!' : ''
-  }));
-
   const finishPick = fn => {
     fn(player);
-    if (player.model) player.model.applyMarkVisuals(player.runMarks);
+    if (player.model) player.model.applyMarkVisuals(player.runMarks, player.ink);
     player.hp = Math.min(player.maxHp, player.hp + 35);
     player.pool = player.maxPool;
     state.chargeStart = 0; state.aimHold = false; state.buffered = null;
@@ -142,15 +144,8 @@ export function openPragungModal(fromTraining = false, onWaveAdvance = null) {
   `).join('');
   og.querySelectorAll('[data-org]').forEach(b => { b.onclick = () => finishPick(orgChoices[Number(b.dataset.org)].apply); });
 
-  const tg = document.getElementById('tattooGrid');
-  tg.innerHTML = tattoos.map((t, i) => `
-    <button data-tat="${i}" class="text-left rounded-xl p-2.5 bg-slate-900/90 border border-amber-500/40 hover:border-amber-300 transition">
-      <div class="text-xs font-black text-white">${t.title}</div>
-      <div class="text-[10.5px] text-slate-300 mt-0.5">${t.desc}</div>
-      ${t.warn ? `<div class="text-[10px] font-bold text-rose-300 mt-1">⚠ ${t.warn}</div>` : ''}
-    </button>
-  `).join('');
-  tg.querySelectorAll('[data-tat]').forEach(b => { b.onclick = () => finishPick(tattoos[Number(b.dataset.tat)].apply); });
+  // Training und Mini-Run: alle Zeichen stehen offen
+  renderInkPicker(document.getElementById('tattooGrid'), 99, (zone, mark) => finishPick(p => setInk(p, zone, mark)));
 
   document.getElementById('upgradeOverlay').classList.remove('hidden');
 }
