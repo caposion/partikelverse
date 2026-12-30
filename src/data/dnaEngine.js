@@ -2,6 +2,7 @@ import { getTalent, QUIRKS, makeDefaultZones } from './universeData.js';
 import { traitLines, DENSITY } from './traits.js';
 import { weaponKindOf, WEAPON_NAMES } from './weaponKinds.js';
 import { WEGE, MATERIALS } from './wege.js';
+import { CHEST_REACTION, HEAD_SIGHT } from './markEffects.js';
 import { FORM_NAMES, STYLES, FLAVOR, SPECIAL_COLORS } from './forms.js';
 
 export function mulberry32(a) {
@@ -32,6 +33,21 @@ export function zonesToRunMarks(zones) {
     chest: (z.torso && z.torso.m) || 'none',
     legs: (z.legs && z.legs.m) || 'none'
   };
+}
+
+// Ab gen 3: je Körperstelle genau, was das angeborene Mal tut
+const ZONE_NAMES = { head: 'Kopf', torso: 'Brust', rightArm: 'Rechter Arm', leftArm: 'Linker Arm', legs: 'Beine' };
+function markLines(zones, elem) {
+  const glide = ['water', 'metal', 'bio', 'frost'].includes(elem);
+  const legs = { riss: 'Düsensprung', lichtenberg: 'Zickzack-Sprint', spiral: glide ? 'Gleiten' : 'Schwebe', ring: 'Ringsprung', wabe: 'Sprung mit Aufschlag', leit: 'Faden-Zug' };
+  const arm = { riss: 'Düsenstoß', lichtenberg: 'Kettenfäden', spiral: glide ? 'Peitsche' : 'Nebel', ring: 'Wurfring', wabe: 'Klaue', leit: 'Zug' };
+  const weapon = { riss: ' Die Waffe stößt härter.', lichtenberg: ' Schläge springen auf Nachbarn.', spiral: ' Schläge reichen weiter.' };
+  return Object.entries(zones).filter(([, z]) => z.m !== 'none').map(([id, z]) => {
+    const text = id === 'head' ? HEAD_SIGHT[z.m] : id === 'torso' ? CHEST_REACTION[z.m]
+      : id === 'legs' ? `${legs[z.m]}.`
+        : `${arm[z.m]} (ab Stufe 2).${id === 'rightArm' ? weapon[z.m] || '' : ''}`;
+    return `${ZONE_NAMES[id]}: ${text}`;
+  });
 }
 
 export function evaluateChar(ch) {
@@ -94,15 +110,18 @@ export function evaluateChar(ch) {
 
   // Synergies & Conflicts (revealed in Step 4)
   const insights = [];
-  if (has('spiral') && (ch.mastery === 'Schild-Geometrie' || ch.path === 2 || ch.path === 4)) {
-    insights.push({ type: 'warn', text: 'Konflikt: Spiral-Mal verringert die flache Block-/Parade-Fläche spürbar.' });
+  if (ch.gen >= 3) markLines(zones, t1.elem).forEach(text => insights.push({ type: 'ok', text }));
+  else {
+    if (has('spiral') && (ch.mastery === 'Schild-Geometrie' || ch.path === 2 || ch.path === 4)) {
+      insights.push({ type: 'warn', text: 'Konflikt: Spiral-Mal verringert die flache Block-/Parade-Fläche spürbar.' });
+    }
+    if (has('spiral')) insights.push({ type: 'ok', text: 'Synergie: Spiral-Mal erhöht Reichweite & Drall-Durchschlag.' });
+    if (has('leit')) insights.push({ type: 'ok', text: 'Synergie: Leit-Mal verkürzt Dash-Cooldown & Körper-Routing.' });
+    if (has('riss')) insights.push({ type: 'ok', text: 'Synergie: Riss-Narbe erzeugt Hochdruck-Stöße (+Schaden & Rückstoß).' });
+    if (has('ring')) insights.push({ type: 'ok', text: 'Synergie: Ring-Mal löst 360°-Schockwellen um den Torso aus.' });
+    if (has('lichtenberg')) insights.push({ type: 'ok', text: 'Synergie: Lichtenberg-Narbe spaltet Angriffe in Ketten-Fäden.' });
+    if (has('wabe')) insights.push({ type: 'ok', text: 'Synergie: Waben-Mal senkt Konstrukt- und Haltekosten (-20%).' });
   }
-  if (has('spiral')) insights.push({ type: 'ok', text: 'Synergie: Spiral-Mal erhöht Reichweite & Drall-Durchschlag.' });
-  if (has('leit')) insights.push({ type: 'ok', text: 'Synergie: Leit-Mal verkürzt Dash-Cooldown & Körper-Routing.' });
-  if (has('riss')) insights.push({ type: 'ok', text: 'Synergie: Riss-Narbe erzeugt Hochdruck-Stöße (+Schaden & Rückstoß).' });
-  if (has('ring')) insights.push({ type: 'ok', text: 'Synergie: Ring-Mal löst 360°-Schockwellen um den Torso aus.' });
-  if (has('lichtenberg')) insights.push({ type: 'ok', text: 'Synergie: Lichtenberg-Narbe spaltet Angriffe in Ketten-Fäden.' });
-  if (has('wabe')) insights.push({ type: 'ok', text: 'Synergie: Waben-Mal senkt Konstrukt- und Haltekosten (-20%).' });
   if (hasForced) insights.push({ type: 'warn', text: 'Branding-Preis: Erzwungene Male bringen +12% Schaden bei +12% Verpuffung.' });
 
   insights.push({ type: 'ok', text: `Dichte ${effectiveDensity} % (${form ? form.label : t1[tier]}): ${DENSITY[tier]}.` });
