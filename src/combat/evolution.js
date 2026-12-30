@@ -1,3 +1,4 @@
+import { refreshBody } from '../ui/rest.js';
 import { state } from '../state.js';
 import { STAGE_NAMES } from '../data/universeData.js';
 import { praegungChoices } from './memory.js';
@@ -169,7 +170,7 @@ export function openPragungModal(fromTraining = false, onWaveAdvance = null) {
   og.querySelectorAll('[data-org]').forEach(b => { b.onclick = () => finishPick(orgChoices[Number(b.dataset.org)].apply); });
 
   // Training und Mini-Run: alle Zeichen stehen offen
-  renderInkPicker(document.getElementById('tattooGrid'), 99, (zone, mark) => finishPick(p => setInk(p, zone, mark)));
+  renderInkPicker(document.getElementById('tattooGrid'), 99, (zone, mark) => finishPick(p => { setInk(p, zone, mark); refreshBody(); }));
 
   document.getElementById('upgradeOverlay').classList.remove('hidden');
 }
