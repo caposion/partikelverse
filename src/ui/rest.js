@@ -22,9 +22,20 @@ const talk = () => {
   restTalk(tab, { point: s.point, level: s.level, canLevel: s.level < MAX_LEVEL && s.res >= levelCost(s.level) });
 };
 
+// Aufteilung des Ruheorts: Funkspruch scrollt mit, das Archiv liegt beim Speichern
+function arrange() {
+  const scroll = el('restPanel-level').parentElement;
+  if (!scroll || scroll.id === 'restScroll') return;
+  scroll.id = 'restScroll';
+  scroll.prepend(el('restTalk'));
+  el('restPanel-save').appendChild(el('btnArchive'));
+}
+
 function showTab(id) {
   tab = id;
   talk();
+  const scroll = el('restScroll');
+  if (scroll) scroll.scrollTop = 0;
   ['level', 'tattoo', 'mark', 'save'].forEach(t => {
     el(`restPanel-${t}`).classList.toggle('hidden', t !== id);
     el(`restTab-${t}`).classList.toggle('bg-amber-500', t === id);
@@ -38,6 +49,7 @@ export function openRest() {
   state.chargeStart = 0; state.aimHold = false; state.buffered = null;
   p.hp = p.maxHp; p.pool = p.maxPool;
   savedAt = '';
+  arrange();
   refreshArchiveButton();
   saveRun();
   render();
