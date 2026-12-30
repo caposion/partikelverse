@@ -17,6 +17,9 @@ let focusedZone = 'rightArm';
 let particlePts = [];
 let callbacks = { onStartGame: null, onReturnMenu: null };
 
+// Großer Zahlenraum: derselbe Seed zweimal ist praktisch ausgeschlossen
+const newSeed = () => 1 + Math.floor(Math.random() * 2147480000);
+
 function createBlankDraft() {
   return {
     id: 'custom_' + Date.now(),
@@ -29,7 +32,8 @@ function createBlankDraft() {
     t2: 'metall',
     mastery: MASTERIES[0],
     density: 55,
-    seed: 10000 + Math.floor(Math.random() * 89999),
+    gen: 2,
+    seed: newSeed(),
     mass: 52,
     age: 29,
     zones: makeDefaultZones()
@@ -395,18 +399,18 @@ export function initEditorUi(cbs) {
     draft.t2 = TALENTS[Math.floor(Math.random() * TALENTS.length)].id;
     draft.mastery = MASTERIES[Math.floor(Math.random() * MASTERIES.length)];
     draft.density = 8 + Math.floor(Math.random() * 88);
-    draft.seed = 10000 + Math.floor(Math.random() * 89999);
+    draft.seed = draft.gen >= 2 ? newSeed() : 10000 + Math.floor(Math.random() * 89999);
     sfx.ui(); renderStep1(); showToast('Zufällige Anlagen vorbereitet!');
   };
 
   document.getElementById('btnTriggerEvo').onclick = () => {
-    draft.seed = 10000 + Math.floor(Math.random() * 89999);
+    draft.seed = draft.gen >= 2 ? newSeed() : 10000 + Math.floor(Math.random() * 89999);
     sfx.levelUp(); setEditorStep(2);
   };
 
   document.getElementById('btnBackStep1').onclick = () => { sfx.ui(); setEditorStep(1); };
   document.getElementById('btnRerollEvo2').onclick = () => {
-    draft.seed = 10000 + Math.floor(Math.random() * 89999);
+    draft.seed = draft.gen >= 2 ? newSeed() : 10000 + Math.floor(Math.random() * 89999);
     sfx.ui(); renderStep2();
   };
   document.getElementById('btnToStep3').onclick = () => { sfx.ui(); setEditorStep(3); };
@@ -466,12 +470,6 @@ export function initEditorUi(cbs) {
     highlightPreviewStage(stage);
     sfx.ui();
     showToast(`Neuer Skin: ${state.player.model.skinTitle}`);
-  };
-  document.getElementById('btnFinDup').onclick = () => {
-    const copy = saveDraftToStorage(true);
-    draft = copy;
-    renderStep4();
-    showToast(`Dupliziert: ${copy.name}`);
   };
   document.getElementById('btnFinMenu').onclick = () => {
     if (callbacks.onReturnMenu) callbacks.onReturnMenu();
