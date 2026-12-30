@@ -40,9 +40,15 @@ export function makeParticle(ev, i = 0, size = 1) {
   const id = ev.t1.id, form = formOf(ev), tier = TIER[ev.tier] || TIER.mid;
   if (!cache[id]) { cache[id] = form.geo(); cache[id].userData.shared = true; }
   const color = i % 3 === 2 ? ev.accentHex : ev.colorHex;
-  const alpha = tier.alpha * (form.alpha || 1);
+  const alpha = tier.alpha * (form.alpha || 1) * (ev.form && ev.raw.archetype === 'mind' && i % 2 ? 0.55 : 1);
   const m = new THREE.Mesh(cache[id], new THREE.MeshBasicMaterial({ color, transparent: true, opacity: alpha, side: THREE.DoubleSide }));
-  const k = size * tier.size, st = form.stretch || [1, 1, 1];
+  // Ab gen 3: die Form ändert Größe und Streckung, der Archetyp die Anmutung
+  const shape = ev.form, arch = shape ? ev.raw.archetype : null;
+  const k = size * tier.size * (shape ? shape.size : 1) * (arch === 'matter' ? 1.15 : arch === 'mind' ? 0.85 : 1);
+  const st = [...(form.stretch || [1, 1, 1])];
+  if (shape) st[1] *= shape.stretch;
+  if (arch === 'entropy') st[i % 3] *= 1.45; // unruhig, ausgefranst
+  if (arch === 'mind') { st[0] *= 0.7; st[2] *= 0.7; } // fein, fädig
   m.scale.set(k * st[0], k * st[1], k * st[2]);
   if (!form.upright) m.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
   if (form.shine) {
