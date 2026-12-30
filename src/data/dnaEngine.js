@@ -2,6 +2,7 @@ import { getTalent, QUIRKS, makeDefaultZones } from './universeData.js';
 import { traitLines, DENSITY } from './traits.js';
 import { weaponKindOf, WEAPON_NAMES } from './weaponKinds.js';
 import { WEGE, MATERIALS } from './wege.js';
+import { FORM_NAMES, STYLES, FLAVOR, SPECIAL_COLORS } from './forms.js';
 
 export function mulberry32(a) {
   return () => {
@@ -52,7 +53,16 @@ export function evaluateChar(ch) {
   const eigen = weg ? weg.eigen[Math.floor(quirkRoll * weg.eigen.length)] : null;
   const quirk = eigen ? `${eigen[1]}: ${eigen[2]}` : QUIRKS[Math.floor(quirkRoll * QUIRKS.length)];
 
-  const css1 = (ch.overrideColors && ch.overrideColors[0]) || t1.c1;
+  // Ab gen 3: Form innerhalb der Dichtestufe und bei großer Abweichung eine seltene Farbe
+  let form = null, special = null;
+  if (ch.gen >= 3) {
+    const index = Math.floor(rng() * 3);
+    form = { index, ...STYLES[index], label: FORM_NAMES[t1.id][tier][index] };
+    const pick = SPECIAL_COLORS[t1.id][rng() < 0.5 ? 0 : 1];
+    if (Math.abs(Math.round((driftRoll - 0.5) * 18)) >= 8) special = { name: pick[0], css: pick[1], base: t1.c1 };
+  }
+
+  const css1 = (ch.overrideColors && ch.overrideColors[0]) || special?.css || t1.c1;
   const css2 = (ch.overrideColors && ch.overrideColors[1]) || t2.c1;
   const colorHex = parseInt(css1.replace('#', ''), 16);
   const accentHex = parseInt(css2.replace('#', ''), 16);
@@ -95,7 +105,12 @@ export function evaluateChar(ch) {
   if (has('wabe')) insights.push({ type: 'ok', text: 'Synergie: Waben-Mal senkt Konstrukt- und Haltekosten (-20%).' });
   if (hasForced) insights.push({ type: 'warn', text: 'Branding-Preis: Erzwungene Male bringen +12% Schaden bei +12% Verpuffung.' });
 
-  insights.push({ type: 'ok', text: `Dichte ${effectiveDensity} % (${t1[tier]}): ${DENSITY[tier]}.` });
+  insights.push({ type: 'ok', text: `Dichte ${effectiveDensity} % (${form ? form.label : t1[tier]}): ${DENSITY[tier]}.` });
+  if (form) {
+    insights.push({ type: 'ok', text: `${form.name}: ${form.text}.` });
+    insights.push({ type: 'ok', text: `Archetyp ${FLAVOR[ch.archetype]}.` });
+  }
+  if (special) insights.push({ type: 'ok', text: `✦ Seltene Farbe: ${special.name}.` });
   insights.push(...traitLines(ch));
   if (weg) {
     insights.push({ type: 'ok', text: `Weg ${ch.path}: ${weg.spec}.` });
@@ -113,14 +128,15 @@ export function evaluateChar(ch) {
     : has('riss') ? 'Hochdruck-Düse'
     : has('lichtenberg') ? 'Verzweigte Ketten-Fäden'
     : has('ring') ? 'Torso-Schockwellen-Ringe'
-    : `${t1[tier]}-Fokus`;
+    : `${form ? form.label : t1[tier]}-Fokus`;
 
   return {
     raw: ch,
     dnaCode: computeDnaCode(ch),
     t1, t2, tier, effectiveDensity, deviated,
     eigen: eigen ? eigen[0] : null,
-    formName: t1[tier],
+    formName: form ? form.label : t1[tier],
+    form, special,
     bindType, quirk,
     css1, css2, colorHex, accentHex, armorColor: 0x1e293b,
     hp, poolMax, regen, speed,
