@@ -1,3 +1,4 @@
+import { refreshBody } from './ui/rest.js';
 import { STAGE_NAMES , getAllChars } from './data/universeData.js';
 import { buildStory, areaAt } from './world/story.js';
 import { buildCamp } from './world/camp.js';
@@ -94,6 +95,7 @@ function startGame() {
   player.attackCd = 0; player.rmbCd = 0; player.dashCd = 0; player.dashTimer = 0; player.parryWindow = 0;
   player.runMarks = JSON.parse(JSON.stringify(ev.runMarks));
   player.ink = {};
+  player.zones = JSON.parse(JSON.stringify(ev.raw.zones || {}));
   player.armCd = player.armCd2 = 0;
   player.mods = {
     rangeMult: 1 + (player.runMarks.arms === 'spiral' ? 0.2 : 0),
@@ -148,7 +150,7 @@ function enterStory(saved) {
   state.runSeed = seed;
   change(x => { x.seed = seed; });
   const s = buildStory(seed, saved.point);
-  Object.assign(s, { res: saved.res, orb: saved.orb, streak: run ? run.streak : 0, tattooedAt: run ? run.tattooedAt : undefined });
+  Object.assign(s, { res: saved.res, orb: saved.orb, streak: run ? run.streak : 0, tattooedAt: run ? run.tattooedAt : undefined, inkCount: run ? run.inkCount || 0 : 0 });
   player.maxHp = currentEval.hp + hpBonus(saved.level) + (run ? run.hpExtra : 0);
   player.hp = player.maxHp;
   if (run) {
@@ -158,7 +160,7 @@ function enterStory(saved) {
     player.ink = { ...run.ink };
     player.maxPool = player.pool = run.maxPool;
     player.memory = { ...run.memory };
-    if (player.model) player.model.applyMarkVisuals(player.runMarks, player.ink);
+    refreshBody();
   }
   state.wave = saved.point + 1;
   syncStageVisuals();
