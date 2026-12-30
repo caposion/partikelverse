@@ -137,7 +137,7 @@
           <span class="keycap">RMB/E</span><span id="lblRmb">Konstrukt</span><span id="lockRmb" class="text-[8px] px-1 rounded bg-slate-800 text-amber-300">St.3</span>
         </div>
         <div id="actDash" class="action-btn flex items-center gap-1.5 px-2 py-1 rounded-lg border border-slate-700/70 bg-slate-900/60">
-          <span class="keycap">SPACE</span><span id="lblDash">Routing</span> <span id="armHint"><span class="keycap">C</span><span id="lblArm">Arm</span></span>
+          <span class="keycap">SPACE</span><span id="lblDash">Routing</span> <span id="armHint"><span class="keycap">C</span><span id="lblArm">Arm</span></span> <span id="arm2Hint" style="display:none"><span class="keycap">X</span><span id="lblArm2">Arm 2</span></span>
         </div>
         <div id="actSym" style="display:none" class="action-btn flex items-center gap-1.5 px-2 py-1 rounded-lg border border-emerald-400/70 bg-slate-900/60">
           <span class="keycap">V</span><span>Symbiose</span>
@@ -168,6 +168,7 @@
         </div>
         <div class="flex items-center gap-2">
           <button id="mobSymBtn" style="display:none" class="mob-btn border-emerald-300"><span class="text-base leading-none">✦</span><span id="mobSymLbl">FUSION</span></button>
+          <button id="mobArm2Btn" style="display:none" class="mob-btn border-orange-300/75"><span class="text-base leading-none">🤛</span><span id="mobArm2Lbl">ARM 2</span></button>
           <button id="mobArmBtn" class="mob-btn border-orange-400/75"><span class="text-base leading-none">✊</span><span id="mobArmLbl">ARM</span></button>
           <button id="mobBlockBtn" class="mob-btn border-lime-400/75"><span class="text-base leading-none">🛡</span><span>BLOCK</span></button>
         </div>
@@ -291,7 +292,7 @@
         <p class="mb-2"><strong class="text-lime-300">Bewegung:</strong> DASH lenkt Partikel in die Beine, ARM in die Hände (ab Stufe 2).</p>
         <p class="mb-2"><strong class="text-violet-300">Konstrukte (ab Stufe 3):</strong> Antippen wirft in Blickrichtung, Ziehen zielt. Dolche und Splitter treffen beim Wurf, Prismen nur beim Zurückziehen, Kreise über Zeit und beim Zurückziehen, der Metall-Cluster beim Aufprall und auf dem Rückweg.</p>
         <p class="mb-2"><strong class="text-emerald-300">Symbiose (Stufe 4):</strong> FUSION (Taste V) vereint beide Partikelarten zu einem Spezialangriff.</p>
-        <p class="mb-3 text-slate-400">PC: WASD bewegen, Maus halten und loslassen, F Block, C Arm, E Konstrukt, R Recycling, Leertaste Dash.</p>
+        <p class="mb-3 text-slate-400">PC: WASD bewegen, Maus halten und loslassen, F Block, C Arm (X zweiter Arm), E Konstrukt, R Recycling, Leertaste Dash.</p>
         <button id="btnCloseHelp" class="menu-small">← Zurück</button>
       </div>
     </div>
@@ -563,7 +564,7 @@
           <div id="organicGrid" class="flex flex-col gap-2"></div>
         </div>
         <div id="tattooBox" class="rounded-xl bg-amber-950/25 border border-amber-500/35 p-3">
-          <div class="text-xs font-black uppercase tracking-wider text-amber-400 mb-2">⚡ Erzwungener Weg (Partikel-Tätowierer · Risiko &amp; 3D-Mal)</div>
+          <div class="text-xs font-black uppercase tracking-wider text-amber-400 mb-2">⚡ Erzwungener Weg (Partikel-Tätowierer · neue Fähigkeit)</div>
           <div id="tattooGrid" class="flex flex-col gap-2"></div>
         </div>
       </div>
@@ -591,7 +592,7 @@
           <div id="restNext" class="text-[11px] text-slate-400 mt-2"></div>
         </div>
         <div id="restPanel-tattoo" class="hidden">
-          <p class="text-[12px] text-slate-300 mb-2">Tätowierungen sind stark und haben einen Haken. Eine je Ruheort. <b>Sie gehen beim Tod verloren.</b></p>
+          <p class="text-[12px] text-slate-300 mb-2">Ein Zeichen ändert, <b>was ein Körperteil kann</b>. Zahlen werden nur durch Level stärker. Eine Tätowierung je Ruheort. <b>Sie gehen beim Tod verloren.</b></p>
           <div id="restTattoos" class="flex flex-col gap-2"></div>
         </div>
         <div id="restPanel-mark" class="hidden">
