@@ -16,14 +16,13 @@ const DIRS = { n: [0, -1, 'Norden'], e: [1, 0, 'Osten'], w: [-1, 0, 'Westen'] };
 const opposite = { n: 's', s: 'n', e: 'w', w: 'e' };
 
 // ---------- Fortschritt ----------
-// Stufen nach Gebieten ohne Tod. Nach einem Tod erinnert sich der Körper und steigt bekannte Stufen schneller wieder auf.
-const NEED = { 2: 3, 3: 8, 4: 15 }, ECHO = { 2: 1, 3: 3, 4: 6 };
-const need = (stage, echo) => (stage <= echo ? ECHO : NEED)[stage];
-export const stageFor = (streak, echo = 0) => [4, 3, 2].find(st => streak >= need(st, echo)) || 1;
-export function stageProgress(streak, stage, echo = 0) {
+// Stufen nach geschafften Gebieten. Einmal erreicht, bleiben sie auch nach einem Tod (bis zur neuen Welt).
+const NEED = { 1: 0, 2: 3, 3: 8, 4: 15 };
+export const stageStreak = stage => NEED[stage] || 0;
+export const stageFor = streak => [4, 3, 2].find(st => streak >= NEED[st]) || 1;
+export function stageProgress(streak, stage) {
   if (stage >= 4) return 100;
-  const from = stage > 1 ? need(stage, echo) : 0, to = need(stage + 1, echo);
-  return Math.max(0, Math.min(99, (streak - from) / (to - from) * 100));
+  return Math.max(0, Math.min(99, (streak - NEED[stage]) / (NEED[stage + 1] - NEED[stage]) * 100));
 }
 export const isBossArea = n => n % ZONE === 0;
 

@@ -295,9 +295,10 @@ function storyCleared(n) {
     text = 'Boss besiegt! An der Partikelquelle kannst du rasten und speichern.';
     showToast(text);
   }
-  const stage = stageFor(s.streak, save().echo);
+  const stage = stageFor(s.streak);
   if (stage && player.stage < stage) {
     setPlayerStage(stage, true, spawnBurst);
+    change(x => { x.echo = Math.max(x.echo, stage); }); // bleibt ab jetzt erhalten
     if (stage >= 3) openPragungModal(false, null);
   }
   if (boss) saveRun();

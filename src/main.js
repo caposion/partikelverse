@@ -1,6 +1,6 @@
 import { refreshBody } from './ui/rest.js';
 import { STAGE_NAMES , getAllChars } from './data/universeData.js';
-import { buildStory, areaAt } from './world/story.js';
+import { buildStory, areaAt, stageStreak } from './world/story.js';
 import { buildCamp } from './world/camp.js';
 import { closeRest } from './ui/rest.js';
 import { loadSave, change, storyChar, hpBonus, newWorld, listSaves } from './progress.js';
@@ -162,6 +162,9 @@ function enterStory(saved) {
     player.memory = { ...run.memory };
     refreshBody();
   }
+  // Die höchste erreichte Stufe geht nicht verloren
+  const kept = Math.min(4, saved.echo || 1);
+  if (kept > player.stage) { player.stage = kept; s.streak = Math.max(s.streak, stageStreak(kept)); }
   state.wave = saved.point + 1;
   syncStageVisuals();
   if (saved.point) {
@@ -170,6 +173,8 @@ function enterStory(saved) {
     Object.assign(player, { x: camp.x, z: camp.z + 2.2, px: camp.x, pz: camp.z + 2.2 });
     camera.position.set(player.x, 17, player.z + 11.5);
   }
+  // Nach einem Tod ist die Wahl aus dem Partikel-Gedächtnis neu zu treffen: ab Stufe 3 einmal, ab Stufe 4 zweimal
+  if (!run && player.stage >= 3) openPragungModal(false, player.stage === 4 ? () => openPragungModal(false, null) : null);
 }
 
 // ---------- Fortsetzen & Laden ----------

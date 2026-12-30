@@ -68,7 +68,7 @@ export function updateFcts(dt) {
 export function updateHud() {
   const { player } = state;
   // Fortschritt bis zur nächsten Stufe: in der Story zählen Gebiete statt Treffer
-  if (state.story) player.resXp = stageProgress(state.story.streak, player.stage, save().echo);
+  if (state.story) player.resXp = stageProgress(state.story.streak, player.stage);
   document.getElementById('hudStageBadge').textContent = `Stufe ${player.stage} · ${STAGE_NAMES[player.stage]}`;
   document.getElementById('hudResText').textContent = player.stage >= 4 ? 'MAX' : `${Math.round(player.resXp)}%`;
   document.getElementById('hudResFill').style.width = player.stage >= 4 ? '100%' : `${Math.min(100, player.resXp)}%`;

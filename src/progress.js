@@ -113,7 +113,7 @@ export function saveRun() {
   });
 }
 
-// Tod: Stufe und Tätowierungen sind weg, die Resonanz bleibt liegen (eine Chance)
+// Tod: Die Stufe bleibt (echo = höchste erreichte Stufe), Tätowierungen sind weg, die Resonanz bleibt liegen (eine Chance)
 export function die() {
   const p = state.player;
   return change(s => {

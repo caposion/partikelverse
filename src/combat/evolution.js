@@ -87,6 +87,7 @@ export function syncStageVisuals() {
   document.getElementById('actRec').classList.remove('locked');
   document.getElementById('mobRecBtn').classList.remove('locked');
   document.getElementById('actRmb').classList.remove('locked');
+  document.getElementById('mobRmbBtn').classList.remove('locked');
   document.getElementById('lockRmb').classList.add('hidden');
 
   const baseDelay = st === 1 ? 0.45 : st === 2 ? 0.20 : st === 3 ? 0.12 : 0.0;

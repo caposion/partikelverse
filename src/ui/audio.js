@@ -45,7 +45,20 @@ class SoundFX {
       this.applyMode();
       this.timer = setInterval(() => this.schedule(), 60);
     }
-    if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+    // Handys halten den Ton nach App-Wechsel oder Sperrbildschirm an ('suspended' oder 'interrupted')
+    if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
+  }
+
+  // Bei jeder Berührung wecken. Lässt sich der Ton dreimal nicht wecken, wird er neu aufgebaut
+  wake() {
+    if (this.ctx && this.ctx.state !== 'running') {
+      this.stuck = (this.stuck || 0) + 1;
+      if (this.stuck > 3 || this.ctx.state === 'closed') {
+        clearInterval(this.timer); this.ctx.close?.().catch(() => {});
+        this.ctx = null; this.nextTime = 0; this.stuck = 0;
+      }
+    } else this.stuck = 0;
+    this.init();
   }
 
   // --- Bausteine --------------------------------------------------------
@@ -140,3 +153,10 @@ class SoundFX {
 }
 
 export const sfx = new SoundFX();
+
+if (typeof window !== 'undefined' && window.addEventListener) {
+  ['pointerup', 'touchend', 'keydown'].forEach(type => window.addEventListener(type, () => sfx.wake(), { capture: true, passive: true }));
+  const back = () => { if (!document.hidden && sfx.ctx && sfx.ctx.state !== 'running') sfx.ctx.resume().catch(() => {}); };
+  document.addEventListener?.('visibilitychange', back);
+  window.addEventListener('pageshow', back);
+}
