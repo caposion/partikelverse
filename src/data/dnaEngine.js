@@ -1,6 +1,7 @@
 import { getTalent, QUIRKS, makeDefaultZones } from './universeData.js';
 import { traitLines, DENSITY } from './traits.js';
 import { weaponKindOf, WEAPON_NAMES } from './weaponKinds.js';
+import { WEGE, MATERIALS } from './wege.js';
 
 export function mulberry32(a) {
   return () => {
@@ -45,7 +46,11 @@ export function evaluateChar(ch) {
   const intendedTier = getTier(ch.density);
   const deviated = tier !== intendedTier;
 
-  const quirk = QUIRKS[Math.floor(rng() * QUIRKS.length)];
+  const quirkRoll = rng();
+  // Ab gen 2 gehört die Eigenart zum Weg und wirkt im Kampf; ältere Charaktere bleiben wie sie waren
+  const weg = ch.gen >= 2 ? WEGE[ch.path] : null;
+  const eigen = weg ? weg.eigen[Math.floor(quirkRoll * weg.eigen.length)] : null;
+  const quirk = eigen ? `${eigen[1]}: ${eigen[2]}` : QUIRKS[Math.floor(quirkRoll * QUIRKS.length)];
 
   const css1 = (ch.overrideColors && ch.overrideColors[0]) || t1.c1;
   const css2 = (ch.overrideColors && ch.overrideColors[1]) || t2.c1;
@@ -92,6 +97,10 @@ export function evaluateChar(ch) {
 
   insights.push({ type: 'ok', text: `Dichte ${effectiveDensity} % (${t1[tier]}): ${DENSITY[tier]}.` });
   insights.push(...traitLines(ch));
+  if (weg) {
+    insights.push({ type: 'ok', text: `Weg ${ch.path}: ${weg.spec}.` });
+    insights.push({ type: 'ok', text: `Waffe aus ${MATERIALS[ch.t2].name}, Überzug aus ${t1.name.split(' / ')[0]}.` });
+  }
 
   const legRoute = t1.elem === 'fire' ? 'Flammen-Schub & Rückstoß-Sprünge'
     : t1.elem === 'electric' ? 'Blitz-Überladungs-Sprint'
@@ -110,6 +119,7 @@ export function evaluateChar(ch) {
     raw: ch,
     dnaCode: computeDnaCode(ch),
     t1, t2, tier, effectiveDensity, deviated,
+    eigen: eigen ? eigen[0] : null,
     formName: t1[tier],
     bindType, quirk,
     css1, css2, colorHex, accentHex, armorColor: 0x1e293b,
