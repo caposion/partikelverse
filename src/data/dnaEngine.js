@@ -1,3 +1,4 @@
+import { moveFor } from './moves.js';
 import { getTalent, QUIRKS, makeDefaultZones } from './universeData.js';
 import { traitLines, DENSITY } from './traits.js';
 import { weaponKindOf, WEAPON_NAMES } from './weaponKinds.js';
@@ -148,6 +149,8 @@ export function evaluateChar(ch) {
     : has('lichtenberg') ? 'Verzweigte Ketten-Fäden'
     : has('ring') ? 'Torso-Schockwellen-Ringe'
     : `${form ? form.label : t1[tier]}-Fokus`;
+
+  insights.push({ type: 'ok', text: `Angriff: ${moveFor(weaponKind).text}.` });
 
   return {
     raw: ch,

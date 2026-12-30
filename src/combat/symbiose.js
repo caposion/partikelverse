@@ -65,7 +65,7 @@ export function updateSymbiose(dt, api) {
   if (f.phase === 'fuse') {
     if (f.k >= 1) {
       f.phase = 'fly'; f.t = 0; sfx.electric();
-      player.swingMax = player.swing = 0.45; player.swingDir = 1; player.swingHeavy = true; player.swingId++;
+      player.swingAnim = 'slash'; player.swingMax = player.swing = 0.45; player.swingDir = 1; player.swingHeavy = true; player.swingId++;
     }
     return;
   }

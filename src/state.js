@@ -43,6 +43,7 @@ export const state = {
   constructs: [],
   clouds: [],
   particles: [],
+  followUps: [],
   motes: [],
   effects: [],
   enemies: [],

@@ -126,3 +126,102 @@ export function dissolve(model, color) {
     addEffect(p, 0.6 + Math.random() * 0.4, (k, dt) => { p.position.x += vx * dt; p.position.y += vy * dt; p.position.z += vz * dt; p.material.opacity = 1 - k; });
   }
 }
+
+// ---------- Schwungspuren je Waffe ----------
+const flatOn = (geo, color, opacity, x, y, z) => { const m = new THREE.Mesh(geo, flat(color, opacity)); m.rotation.x = -Math.PI / 2; m.position.set(x, y, z); return m; };
+const fade = (m, o, life, step) => addEffect(m, life, (k, dt) => { m.material.opacity = o * (1 - k); if (step) step(k, dt); });
+const arcAt = (x, z, angle, inner, outer, spread, color, o, life, turn = 0) => {
+  const m = sector(x, z, angle, inner, outer, spread, color, o);
+  fade(m, o, life, k => { m.rotation.z = (k - 0.5) * turn; });
+};
+// Gerade Bahn vor der Figur, die nach vorn schießt
+const bolt = (x, z, angle, from, len, width, color, o, life, side = 0) => {
+  const g = new THREE.Group();
+  g.position.set(x + Math.cos(angle) * side, 1.15, z - Math.sin(angle) * side); g.rotation.y = angle;
+  const m = flatOn(new THREE.PlaneGeometry(width, len), color, o, 0, 0, from + len / 2);
+  const tip = flatOn(new THREE.CircleGeometry(width * 1.1, 3, Math.PI / 2), 0xffffff, o, 0, 0.01, from + len);
+  g.add(m, tip);
+  addEffect(g, life, k => { g.scale.z = 0.45 + Math.min(1, k * 3) * 0.55; m.material.opacity = tip.material.opacity = o * (1 - k); });
+};
+
+export function weaponTrail(kind, x, z, angle, range, color, dir = 1, radius = 2.3) {
+  const at = (d, off = 0) => [x + Math.sin(angle + off) * d, z + Math.cos(angle + off) * d];
+  if (kind === 'sweep') {
+    arcAt(x, z, angle, range * 0.7, range * 0.95, 3.6, color, 0.65, 0.22, dir * 1.6);
+    arcAt(x, z, angle, range * 0.9, range * 0.96, 3.6, 0xffffff, 0.95, 0.2, dir * 1.6);
+  } else if (kind === 'slam') {
+    const [px, pz] = at(range);
+    const ring = flatOn(new THREE.RingGeometry(radius * 0.72, radius, 32), color, 0.8, px, 0.15, pz);
+    fade(ring, 0.8, 0.34, k => ring.scale.setScalar(0.35 + Math.min(1, k * 2.2) * 0.65));
+    const core = flatOn(new THREE.CircleGeometry(radius * 0.55, 24), 0xffffff, 0.75, px, 0.17, pz);
+    fade(core, 0.75, 0.14);
+    for (let i = 0; i < 9; i++) {
+      const a = i / 9 * Math.PI * 2, rock = new THREE.Mesh(shard(0.17).geometry, flat(i % 2 ? color : 0x6b6570, 0.95));
+      rock.position.set(px, 0.2, pz);
+      fade(rock, 0.95, 0.42, (k, dt) => { rock.position.x += Math.cos(a) * dt * 5; rock.position.z += Math.sin(a) * dt * 5; rock.position.y += (0.5 - k) * dt * 7; });
+    }
+  } else if (kind === 'cross') {
+    [-1, 1].forEach(s => bolt(x, z, angle + s * 0.22, 0.5, range * 0.85, 0.16, s > 0 ? color : 0xffffff, 0.9, 0.13, s * 0.25));
+  } else if (kind === 'bash') {
+    arcAt(x, z, angle, range * 0.72, range, 2.5, color, 0.85, 0.2);
+    const [px, pz] = at(range * 0.75);
+    const wall = new THREE.Mesh(new THREE.RingGeometry(0.55, 0.85, 6), flat(0xffffff, 0.8));
+    wall.position.set(px, 1.2, pz); wall.rotation.y = angle;
+    fade(wall, 0.8, 0.2, k => wall.scale.setScalar(1 + k * 1.3));
+  } else if (kind === 'thrust') {
+    bolt(x, z, angle, 0.7, range - 0.7, 0.28, color, 0.85, 0.18);
+    bolt(x, z, angle, 0.9, range - 0.9, 0.08, 0xffffff, 0.95, 0.15);
+  } else if (kind === 'fork') {
+    [-0.34, 0.34].forEach(o => bolt(x, z, angle + o, 0.7, range - 0.7, 0.2, color, 0.9, 0.19));
+  } else if (kind === 'lash') {
+    const pts = [];
+    for (let i = 0; i <= 14; i++) {
+      const k = i / 14, [px, pz] = at(0.5 + (range - 0.5) * k, Math.sin(k * Math.PI * 1.6) * 0.3 * dir * (1 - k * 0.6));
+      pts.push(new THREE.Vector3(px, 1.2 + Math.sin(k * Math.PI) * 0.6, pz));
+    }
+    const tube = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 40, 0.09, 6, false), flat(color, 0.95));
+    tube.position.y = groundY(x, z);
+    addEffect(tube, 0.2, k => { tube.material.opacity = 0.95 * (1 - k * k); }, false);
+    const [tx, tz] = at(range), crack = new THREE.Mesh(ball(0.22), flat(0xffffff, 0.95));
+    crack.position.set(tx, 1.2, tz);
+    fade(crack, 0.95, 0.18, k => crack.scale.setScalar(1 + k * 2));
+  } else if (kind === 'punch') {
+    const [px, pz] = at(range * 0.8);
+    [0.35, 0.65].forEach((r, i) => {
+      const ring = new THREE.Mesh(new THREE.RingGeometry(r * 0.7, r, 20), flat(i ? color : 0xffffff, 0.9));
+      ring.position.set(px, 1.2, pz); ring.rotation.y = angle;
+      fade(ring, 0.9, 0.14 + i * 0.07, k => ring.scale.setScalar(0.7 + k * 1.6));
+    });
+  } else if (kind === 'claw') {
+    [0.62, 0.78, 0.94].forEach((r, i) => arcAt(x, z, angle + dir * 0.12, range * r - 0.09, range * r, 1.5, i === 1 ? 0xffffff : color, 0.9, 0.15, dir * 1.1));
+  } else if (kind === 'drill') {
+    bolt(x, z, angle, 0.7, range - 0.7, 0.14, color, 0.8, 0.3);
+    for (let i = 0; i < 4; i++) {
+      const [px, pz] = at(1 + (range - 1) * i / 3.4), ring = new THREE.Mesh(new THREE.TorusGeometry(0.42 - i * 0.06, 0.05, 6, 18), flat(i % 2 ? 0xffffff : color, 0.9));
+      ring.position.set(px, 1.2, pz); ring.rotation.y = angle;
+      fade(ring, 0.9, 0.3, k => { ring.rotation.z = k * 9 + i; ring.scale.setScalar(1 + k * 0.5); });
+    }
+  } else slashTrail(x, z, angle, range, color);
+}
+
+// Geworfener Ring: fliegt hinaus, kehrt zur Figur zurück. turn() am Wendepunkt, sweep() jedes Bild
+export function throwRing(x, z, angle, range, color, sweep, turn) {
+  const g = new THREE.Group();
+  g.add(new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.11, 8, 22), flat(color, 0.95)));
+  g.add(new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.05, 6, 6), flat(0xffffff, 0.95)));
+  g.children.forEach(m => { m.rotation.x = Math.PI / 2; });
+  g.position.set(x, 1.15, z);
+  let back = false, px = x, pz = z;
+  addEffect(g, 0.74, (k0, dt) => {
+    const k = Math.min(1, k0 / 0.84), out = Math.sin(k * Math.PI);   // am Ende Luft, damit der Rückweg nicht abreißt
+    if (!back && k >= 0.5) { back = true; turn(); }
+    const p = state.player, home = k >= 0.5 ? (k - 0.5) * 2 : 0;
+    const ox = x + (p.x - x) * home, oz = z + (p.z - z) * home;
+    g.position.x = ox + Math.sin(angle) * range * out; g.position.z = oz + Math.cos(angle) * range * out;
+    g.rotation.y += dt * 22;
+    // Die Strecke seit dem letzten Bild abtasten: auch bei wenig Bildern pro Sekunde wird niemand übersprungen
+    const steps = Math.max(1, Math.ceil(Math.hypot(g.position.x - px, g.position.z - pz) / 0.45));
+    for (let i = 1; i <= steps; i++) sweep(px + (g.position.x - px) * i / steps, pz + (g.position.z - pz) * i / steps, back);
+    px = g.position.x; pz = g.position.z;
+  });
+}

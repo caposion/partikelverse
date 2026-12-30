@@ -1,3 +1,4 @@
+import { moveFor } from '../data/moves.js';
 import { clampInside, outside } from '../world/bounds.js';
 import { updateStory, spawnSpots, stageFor, areaAt, nextDirName, isBossArea, record } from '../world/story.js';
 import { save, change, die, killValue, saveRun } from '../progress.js';
@@ -22,7 +23,7 @@ import { resetWege, updateWege, onParry, onSwing, onConstructReturn, wegeRange }
 import { groundY, applyHeight, coverTop } from '../world/terrain.js';
 import { ROUTES, legsType, armType, legRoute, armRoute, updateRouting, resetRouting, inSmoke, smokeWall } from './routing.js';
 import { initEnemyAI, updateEnemyAI, updateIcons, resolveHit, stun } from './ai.js';
-import { elementAttack, slashTrail, updateEffects, dissolve, addEffect } from './effects.js';
+import { elementAttack, updateEffects, dissolve, addEffect, weaponTrail, throwRing } from './effects.js';
 import { setPlayerStage, addResonanz, openPragungModal, updateWeaponVisual } from './evolution.js';
 
 const THREE = window.THREE;
@@ -103,6 +104,7 @@ export function resetDynamicEntities() {
   resetInnate();
   clearGroup(dynamicGroup);
   state.projectiles = []; state.constructs = []; state.clouds = []; state.fusion = null; state.player.symCd = 0;
+  state.followUps = [];
   state.particles = []; state.enemies = []; state.decals = []; state.arcLines = []; state.motes = [];
   state.player.pool = state.player.maxPool;
   state.tetherLines.forEach(l => { scene.remove(l); l.geometry.dispose(); }); state.tetherLines = [];
@@ -698,8 +700,9 @@ export function doLmbAttack(heavy = false) {
   const tier = currentEval.tier;
   const thrift = tier === 'low' ? 0.85 : tier === 'high' ? 1.15 : 1;
   const st = STANCES[player.stance], pure = player.stance === 0, coated = player.stance === 2;
-  let paid = spend((heavy ? 22 : 9 * player.mods.lightCost) * thrift * st.cost, reachX, reachZ);
-  if (!paid && heavy) { heavy = false; paid = spend(9 * player.mods.lightCost * thrift * st.cost, reachX, reachZ); }
+  const move = moveFor(currentEval.weaponKind);
+  let paid = spend((heavy ? 22 : 9 * player.mods.lightCost) * thrift * st.cost * move.cost, reachX, reachZ);
+  if (!paid && heavy) { heavy = false; paid = spend(9 * player.mods.lightCost * thrift * st.cost * move.cost, reachX, reachZ); }
   player.combo = !heavy && player.comboTimer > 0 ? (player.combo % 3) + 1 : 1;
   player.comboTimer = 1.1;
   player.swingId++;
@@ -707,18 +710,19 @@ export function doLmbAttack(heavy = false) {
   const dirX = Math.sin(player.angle), dirZ = Math.cos(player.angle);
   const weakFallback = !paid;
   if (weakFallback) noParticles();
-  player.attackCd = heavy ? 0.75 : finisher ? 0.65 : 0.4;
-  player.swingMax = heavy ? 0.6 : 0.42; player.swing = player.swingMax; player.swingHeavy = heavy;
+  player.attackCd = (heavy ? 0.75 : finisher ? 0.65 : 0.4) * move.cd;
+  player.swingMax = (heavy ? 0.6 : 0.42) * Math.min(1.35, move.cd); player.swingAnim = move.anim; player.swing = player.swingMax; player.swingHeavy = heavy;
   player.swingDir = -(player.swingDir || 1);
   sfx.swing(heavy);
   flashActionEl('actLmb');
 
   if (player.stance === 0) player.parryWindow = 0.28 * player.mods.blockMult;
+  if (move.guard) player.parryWindow = Math.max(player.parryWindow, move.guard * player.mods.blockMult);
 
   const stageDmgMult = player.stage === 1 ? 0.78 : player.stage === 2 ? 1.0 : player.stage === 3 ? 1.15 : 1.30;
   const stageRangeMult = player.stage === 1 ? 0.80 : player.stage === 4 ? 1.15 : 1.0;
-  const baseRange = st.range * stageRangeMult * player.mods.rangeMult * (heavy ? 1.15 : 1) * wegeRange() * (currentEval.form?.range || 1);
-  const baseDmg = (currentEval.form?.dmg || 1) * (weakFallback ? 9 : st.dmg) * stageDmgMult * player.mods.damageMult * (heavy ? player.mods.heavyMult : finisher ? player.mods.finisherMult : 1);
+  const baseRange = st.range * stageRangeMult * player.mods.rangeMult * (heavy ? 1.15 : 1) * wegeRange() * (currentEval.form?.range || 1) * move.reach;
+  const baseDmg = move.dmg * (currentEval.form?.dmg || 1) * (weakFallback ? 9 : st.dmg) * stageDmgMult * player.mods.damageMult * (heavy ? player.mods.heavyMult : finisher ? player.mods.finisherMult : 1);
   if (heavy) { state.shakeIntensity = Math.max(state.shakeIntensity, 0.4); spawnFct('WUCHT!', player.x, 2.7, player.z, '#ffb347', 15); onHeavy(); }
   // Im Kern schlägt nur die Waffe: kein Element, keine Elementreaktion der Welt
   const elem = pure ? 'physical' : currentEval.t1.elem;
@@ -738,11 +742,11 @@ export function doLmbAttack(heavy = false) {
   const hue = pure ? 0xdbe3ee : coated ? coatHex : currentEval.colorHex;
   if (beam) drawBeam(beamLen, hue);
   else {
-    slashTrail(player.x, player.z, player.angle, baseRange, hue);
+    weaponTrail(move.trail, player.x, player.z, player.angle, baseRange, hue, player.swingDir, move.radius);
     if (player.stance === 1) elementAttack(elem, player.x, player.z, player.angle, baseRange * 0.75, hue);
     if (coated) {
       // Voller Mantel: breiter Doppelschwung, das Element bricht nach beiden Seiten aus
-      slashTrail(player.x, player.z, player.angle, baseRange * 0.7, currentEval.colorHex);
+      weaponTrail(move.trail, player.x, player.z, player.angle, baseRange * 0.7, currentEval.colorHex, -player.swingDir, move.radius);
       [-0.55, 0.55].forEach(off => elementAttack(elem, player.x, player.z, player.angle + off, baseRange, hue));
     }
   }
@@ -756,12 +760,29 @@ export function doLmbAttack(heavy = false) {
     dynamicGroup.add(ring); setTimeout(() => dynamicGroup.remove(ring), 170);
   }
 
-  const hitCos = hasRing ? -1 : st.arc + (tier === 'low' ? -0.3 : tier === 'high' ? 0.1 : 0) + (currentEval.form?.arc || 0);
+  const hitCos = st.arc + (tier === 'low' ? -0.3 : tier === 'high' ? 0.1 : 0) + (currentEval.form?.arc || 0) + (move.arc || 0);
+  // Überzug, niedrige Dichte und Streuform machen auch Bahnen und Einschläge breiter
+  const widen = [1, 1.2, 1.55][player.stance] * (tier === 'low' ? 1.25 : tier === 'high' ? 0.85 : 1) * (1 - (currentEval.form?.arc || 0));
+  const ox = player.x, oz = player.z, aim = player.angle;
+  const lane = (dx, dz, r, off) => {
+    const fx = Math.sin(aim + off), fz = Math.cos(aim + off), along = dx * fx + dz * fz;
+    return along > 0 && along <= baseRange + r && Math.abs(dx * fz - dz * fx) <= move.width * widen + r;
+  };
+  const inArea = (x, z, r) => {
+    const dx = x - ox, dz = z - oz, d = Math.hypot(dx, dz);
+    if (beam) { const along = dx * dirX + dz * dirZ; return along > 0 && along < beamLen + r && Math.abs(dx * dirZ - dz * dirX) < r + 0.6; }
+    if (hasRing && d <= 3.1 + r) return true;
+    if (move.shape === 'line') return lane(dx, dz, r, 0);
+    if (move.shape === 'fork') return lane(dx, dz, r, -move.spread) || lane(dx, dz, r, move.spread);
+    if (move.shape === 'circle') return Math.hypot(dx - dirX * baseRange, dz - dirZ * baseRange) <= move.radius * Math.sqrt(widen) + r;
+    if (move.shape === 'thrown') return false;
+    return d <= baseRange + r && (dx * dirX + dz * dirZ) / (d || 1) >= hitCos;
+  };
   const hitEnemies = [];
-  [...state.enemies].forEach(en => {
+  // Ein Treffer am einzelnen Gegner. first = false bei Folgetreffern: keine zweiten Zusatzwirkungen
+  const strike = (en, first = true) => {
     const dx = en.x - player.x, dz = en.z - player.z, d = Math.hypot(dx, dz);
-    const inBeam = beam && dx * dirX + dz * dirZ > 0 && dx * dirX + dz * dirZ < beamLen + en.r && Math.abs(dx * dirZ - dz * dirX) < en.r + 0.6;
-    if ((beam ? inBeam : d <= baseRange + en.r && (dx * dirX + dz * dirZ) / (d || 1) >= hitCos) && (en.h || 0) - (player.h || 0) < 1.2) {
+    if ((en.h || 0) - (player.h || 0) >= 1.2) return;
       // Nur ein erhobener Schild von vorn lässt leichte Geist-Angriffe abprallen
       const front = (Math.sin(en.angle) * -dx + Math.cos(en.angle) * -dz) / (d || 1) > -0.2;
       const shieldUp = en.type === 'armorDummy' || (en.guard && en.ai !== 'windup' && en.ai !== 'recover' && en.ai !== 'stunned');
@@ -775,21 +796,25 @@ export function doLmbAttack(heavy = false) {
         en.lagTimer = 0.55;
         spawnFct('LAG 0,5s!', en.x, 2.9, en.z, '#c084fc', 14);
       }
-      hitEnemies.push(en);
+      if (!hitEnemies.includes(en)) hitEnemies.push(en);
       const dmgKind = pure ? 'normal' : (elem === 'frost' || frostPath) ? 'frost' : elem;
-      const kb = (elem === 'water' || player.runMarks.arms === 'riss' ? 6.5 : pure ? 4.5 : 3.0) * player.mods.kbMult * (currentEval.form && currentEval.raw.archetype === 'matter' ? 1.35 : 1);
+      const kb = move.kb * (elem === 'water' || player.runMarks.arms === 'riss' ? 6.5 : pure ? 4.5 : 3.0) * player.mods.kbMult * (currentEval.form && currentEval.raw.archetype === 'matter' ? 1.35 : 1);
       if (en.dome && heavy && ++en.domeHits >= 3) breakDome(en);
       const res = resolveHit(en, heavy);
       if ((player.h || 0) - (en.h || 0) > 0.8 && !res.blocked) { res.mult *= 1.35; res.label = res.label || 'VON OBEN!'; }
       if (!res.blocked) note(heavy ? 'heavy' : 'light');
       if (res.label === 'KONTER!' || res.label === 'FLANKE!') note('opening');
-      damageEnemy(en, baseDmg * densDmg * res.mult, dmgKind, res.blocked ? 0 : dirX * kb, res.blocked ? 0 : dirZ * kb, res.mult > 1, res.label);
+      // Beim Einschlag fliegen Getroffene vom Aufschlagpunkt weg
+      const away = move.shape === 'circle' ? Math.atan2(en.x - (ox + dirX * baseRange), en.z - (oz + dirZ * baseRange)) : aim;
+      damageEnemy(en, baseDmg * densDmg * res.mult, dmgKind, res.blocked ? 0 : Math.sin(away) * kb, res.blocked ? 0 : Math.cos(away) * kb, res.mult > 1, res.label);
       if (!pure && !res.blocked) elementStatus(en, baseDmg * res.mult, coated, heavy || finisher);
-      if (!pure && (heavy || finisher) && !res.blocked) procSecond(en, baseDmg * res.mult, dirX, dirZ);
-      if (heavy && currentEval.raw.t1 === 'feuer' && player.mods.cauter) player.hp = Math.min(player.maxHp, player.hp + player.mods.cauter);
-      if (finisher && player.mods.tissue) player.hp = Math.min(player.maxHp, player.hp + player.mods.tissue);
-    }
-  });
+      if (first && !pure && (heavy || finisher) && !res.blocked) procSecond(en, baseDmg * res.mult, dirX, dirZ);
+      if (first && heavy && currentEval.raw.t1 === 'feuer' && player.mods.cauter) player.hp = Math.min(player.maxHp, player.hp + player.mods.cauter);
+      if (first && finisher && player.mods.tissue) player.hp = Math.min(player.maxHp, player.hp + player.mods.tissue);
+  };
+  const sweepArea = first => [...state.enemies].forEach(en => { if (inArea(en.x, en.z, en.r)) strike(en, first); });
+  // Alles, was auf den Schlag folgt; beim Wurfring erst am Wendepunkt
+  const settle = () => {
   // Überzug: das Element schlägt auf alle über, die neben einem Getroffenen stehen
   if (coated && hitEnemies.length) {
     [...state.enemies].forEach(en => {
@@ -830,12 +855,32 @@ export function doLmbAttack(heavy = false) {
   }
 
   onSwing(wegeApi(), { hits: hitEnemies.filter(en => state.enemies.includes(en)), heavy, finisher, dmg: baseDmg });
+  };
 
-  state.covers.forEach(c => {
-    if (!c.alive || c === player.perch) return;
-    const dx = c.x - player.x, dz = c.z - player.z, d = Math.hypot(dx, dz);
-    if (d <= baseRange + Math.max(c.w, c.d) * 0.55 && (dx * dirX + dz * dirZ) / (d || 1) >= 0.4) {
-      damageCover(c, baseDmg, !pure && (frostPath || elem === 'frost'));
+  if (move.shape === 'thrown' && !beam) {
+    let pass = new Set();
+    const coverHit = new Set();
+    throwRing(player.x, player.z, player.angle, baseRange, hue, (x, z, back) => {
+      [...state.enemies].forEach(en => {
+        const key = en, mark = back ? 'b' : 'a';
+        if (Math.hypot(en.x - x, en.z - z) > move.width * widen + en.r || pass.has(key)) return;
+        pass.add(key); strike(en, mark === 'a');
+      });
+      state.covers.forEach(c => {
+        if (c.alive && c !== player.perch && !coverHit.has(c) && Math.hypot(c.x - x, c.z - z) < Math.max(c.w, c.d) * 0.55 + 0.4) {
+          coverHit.add(c); damageCover(c, baseDmg, !pure && (frostPath || elem === 'frost'));
+        }
+      });
+    }, () => { settle(); pass = new Set(); });
+  } else {
+    sweepArea(true);
+    settle();
+    if (!beam) (move.hits || []).forEach(t => state.followUps.push({ t, run: () => { sweepArea(false); } }));
+  }
+
+  if (move.shape !== 'thrown') state.covers.forEach(c => {
+    if (c.alive && c !== player.perch && !beam && inArea(c.x, c.z, Math.max(c.w, c.d) * 0.55)) {
+      damageCover(c, baseDmg * (1 + (move.hits?.length || 0)), !pure && (frostPath || elem === 'frost'));
     }
   });
   if (beamCover) damageCover(beamCover, baseDmg, !pure && (frostPath || elem === 'frost'));
@@ -847,7 +892,7 @@ export function doLmbAttack(heavy = false) {
       if (!pure && (elem === 'electric' || currentEval.raw.archetype === 'mind')) triggerPuddleInteraction(p, 'mind');
     }
   });
-  const tips = [1.2, 2.4, ...(beam ? [beamLen * 0.6, beamLen] : [Math.min(baseRange, 3.4)])];
+  const tips = [1.2, 2.4, ...(beam ? [beamLen * 0.6, beamLen] : [baseRange])];
   strikeHazards(tips.map(l => [player.x + dirX * l, player.z + dirZ * l]), baseDmg, pure ? 'physical' : attackElem());
   state.transformers.forEach(tf => {
     if (probes.some(l => Math.hypot(tf.x - (player.x + dirX * l), tf.z - (player.z + dirZ * l)) < 2.3)) {
@@ -1053,7 +1098,7 @@ export function doArm(side = 'rightArm') {
   if (!payRoute(ROUTES[type].arm)) return;
   player[cd] = 3.0;
   player.aimLock = 0.45;
-  player.swingMax = player.swing = 0.42; player.swingDir = side === 'leftArm' ? -1 : 1; player.swingHeavy = false; player.swingId++;
+  player.swingAnim = 'slash'; player.swingMax = player.swing = 0.42; player.swingDir = side === 'leftArm' ? -1 : 1; player.swingHeavy = false; player.swingId++;
   armRoute(type, routeApi());
 }
 
@@ -1083,6 +1128,11 @@ export function updateCombatStep(dt) {
   if (player.poolDelay > 0) player.poolDelay -= dt;
   player.pool = Math.max(0, Math.min(cap, player.pool));
   if (player.attackCd > 0) player.attackCd -= dt;
+  // Folgetreffer von Waffen, die mehrmals zustoßen
+  for (let i = (state.followUps?.length || 0) - 1; i >= 0; i--) {
+    const next = state.followUps[i];
+    if ((next.t -= dt) <= 0) { state.followUps.splice(i, 1); next.run(); }
+  }
   if (player.rmbCd > 0) player.rmbCd -= dt;
   if (player.dashCd > 0) player.dashCd -= dt;
   if (player.parryWindow > 0) player.parryWindow -= dt;
@@ -1194,7 +1244,7 @@ export function updateCombatStep(dt) {
   Object.assign(player.model.pose, {
     back: moveSpeed > 0.5 && (player.vx * Math.sin(player.angle) + player.vz * Math.cos(player.angle)) / moveSpeed < -0.35,
     speed: player.dashTimer > 0 || player.glideT > 0 ? 0 : Math.hypot(player.vx, player.vz),
-    swing: player.swing > 0 ? 1 - player.swing / player.swingMax : -1, dir: player.swingDir || 1, heavy: !!player.swingHeavy,
+    swing: player.swing > 0 ? 1 - player.swing / player.swingMax : -1, dir: player.swingDir || 1, heavy: !!player.swingHeavy, anim: player.swingAnim,
     charge: fusing ? state.fusion.k : state.chargeStart ? charge : 0, block: player.blocking, dash: player.dashTimer > 0.02, stun: player.stunTimer > 0,
     glide: player.glideT > 0 ? Math.min(1, (player.glideMax - player.glideT) / 0.22, player.glideT / 0.3) : 0, hover: player.glideKind === 'hover'
   });
