@@ -3,6 +3,7 @@ import { STAGE_NAMES , getAllChars } from './data/universeData.js';
 import { buildStory, areaAt, stageStreak } from './world/story.js';
 import { buildCamp } from './world/camp.js';
 import { closeRest } from './ui/rest.js';
+import { hideStory } from './ui/storyUi.js';
 import { loadSave, change, storyChar, hpBonus, newWorld, listSaves, awakeZones } from './progress.js';
 import { state } from './state.js';
 import { loadCustomChars, getCharById } from './data/universeData.js';
@@ -54,6 +55,7 @@ function selectChar(id) {
 const ownChar = () => !!getCharById(state.selectedCharId).custom;
 
 function returnToMenu(screen = 'menuChar') {
+  hideStory();
   showMenu(screen);
   state.gameState = 'menu';
   resetDynamicEntities();
@@ -77,6 +79,7 @@ function returnToMenu(screen = 'menuChar') {
 function startGame() {
   if (state.gameMode === 'story' && !ownChar()) { openEditor(null); return; }
   sfx.init(); sfx.ui();
+  hideStory();
   resetDynamicEntities();
   loadArena();
   state.runSeed = Math.floor(Math.random() * 1e9);
@@ -159,7 +162,8 @@ function enterStory(saved) {
   state.runSeed = seed;
   change(x => { x.seed = seed; });
   const s = buildStory(seed, saved.point);
-  Object.assign(s, { res: saved.res, orb: saved.orb, streak: run ? run.streak : 0, tattooedAt: run ? run.tattooedAt : undefined, inkCount: run ? run.inkCount || 0 : 0 });
+  Object.assign(s, { res: saved.res, orb: saved.orb, // Erfahrung bleibt auch nach einem Tod; ältere Stände werden übernommen
+    streak: saved.xp ?? Math.max(run?.streak || 0, stageStreak(saved.echo || 1), saved.point), far: saved.far ?? saved.point, tattooedAt: run ? run.tattooedAt : undefined, inkCount: run ? run.inkCount || 0 : 0 });
   player.maxHp = currentEval.hp + hpBonus(saved.level) + (run ? run.hpExtra : 0);
   player.hp = player.maxHp;
   if (run) {

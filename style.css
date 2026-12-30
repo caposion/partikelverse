@@ -308,3 +308,17 @@ h1 { color: #ffb347 !important; -webkit-text-stroke: 5px #0f0b0e; paint-order: s
   #lkStage { grid-column: 1; grid-row: 2; }
   .lk-panel { grid-column: 2; grid-row: 1 / 3; border-top: 0; border-left: 4px solid #0d0a0c; box-shadow: -3px 0 0 #f2e8d5; }
 }
+
+/* Story-Karte im Comic-Stil */
+#vignette { position: fixed; inset: 0; z-index: 45; display: flex; justify-content: center; align-items: flex-start; pointer-events: none; padding: calc(env(safe-area-inset-top, 0px) + 72px) 12px 0; }
+#vignette.hidden { display: none; }
+#vignette.vg-dim { background: rgba(5, 7, 11, 0.62); pointer-events: auto; align-items: center; padding-top: 0; }
+.vg-card { pointer-events: auto; cursor: pointer; width: min(420px, 100%); background: #e9e2d0; color: #14161a; border: 3px solid #0b0c0f; border-left: 9px solid var(--who); box-shadow: 5px 5px 0 #0b0c0f; padding: 8px 12px 9px; animation: vg-in .22s ease-out; }
+.vg-head { font-size: 11px; font-weight: 900; letter-spacing: .09em; border-bottom: 2px solid #0b0c0f; padding-bottom: 3px; display: flex; justify-content: space-between; gap: 8px; }
+.vg-boss { background: #f59e0b; padding: 0 6px; }
+.vg-text { font-size: 14px; line-height: 1.35; font-weight: 600; margin-top: 5px; }
+.vg-text b { background: #0b0c0f; color: var(--who); padding: 0 5px; margin-right: 4px; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; }
+.vg-hint { font-size: 11px; font-weight: 700; opacity: .7; margin-top: 4px; }
+@media (max-height: 500px) { #vignette { padding-top: 56px; } .vg-text { font-size: 13px; } }
+@keyframes vg-in { from { transform: translateY(-10px); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .vg-card { animation: none; } }

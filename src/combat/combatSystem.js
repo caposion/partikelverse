@@ -4,8 +4,10 @@ import { syncStageVisuals } from './evolution.js';
 import { syncMarks } from './marks.js';
 import { moveFor } from '../data/moves.js';
 import { clampInside, outside } from '../world/bounds.js';
-import { updateStory, spawnSpots, stageFor, areaAt, nextDirName, isBossArea, record } from '../world/story.js';
+import { updateStory, spawnSpots, stageAt, areaXp, areaAt, nextDirName, isBossArea, record } from '../world/story.js';
 import { save, change, die, killValue, saveRun, wakeMarks } from '../progress.js';
+import { areaStory, twistStory, noteStory, hideStory } from '../ui/storyUi.js';
+import { bossName } from '../data/storyData.js';
 import { buildCamp, updateCamp } from '../world/camp.js';
 import { updateHazards, touchHazard } from '../world/hazards.js';
 import { openRest } from '../ui/rest.js';
@@ -273,8 +275,8 @@ function spawnPack(area, pack) {
     spawnBurst(x, 1, z, 0xf43f5e, 6, 3, 0.4, 2);
   });
   const n = area.i + 1;
-  showToast(n === 1 ? 'Das Zeichen zeigt die Schwäche: ◆ Kern · ● Balance · ◯ Überzug'
-    : `Gebiet ${n}: ${area.name} – ${pack.boss ? 'BOSS' : state.enemies.length + ' Gegner'}`);
+  if (n === 1) showToast('Das Zeichen zeigt die Schwäche: ◆ Kern · ● Balance · ◯ Überzug');
+  areaStory(n, !!pack.boss, state.enemies.length);
 }
 
 function storyCleared(n) {
@@ -283,12 +285,13 @@ function storyCleared(n) {
   state.wave = n + 1;
   record(n + 1);
   const s = state.story;
-  s.streak++;
-  change(x => { x.res = s.res; });
+  s.streak += areaXp(n, s.far);
+  s.far = Math.max(s.far, n);
+  change(x => { x.res = s.res; x.xp = s.streak; x.far = s.far; });
   const boss = isBossArea(n);
   player.hp = Math.min(player.maxHp, player.hp + Math.round(player.maxHp * (boss ? 1 : 0.35)));
   sfx.levelUp();
-  let text = boss ? `Boss besiegt! Voll geheilt – weiter nach ${nextDirName(state.story)}` : `Gebiet ${n} geschafft – weiter nach ${nextDirName(state.story)}`;
+  let text = boss ? `${bossName(n)} besiegt! Voll geheilt – weiter nach ${nextDirName(state.story)}` : `Gebiet ${n} geschafft – weiter nach ${nextDirName(state.story)}`;
   // Kleine Belohnung kurz vor jedem Boss: ein größerer Partikelvorrat
   if (n % 5 === 4 && player.maxPool < 140) {
     player.maxPool += 8; player.pool = Math.min(poolCap(), player.pool + 8);
@@ -300,7 +303,7 @@ function storyCleared(n) {
     const camp = buildCamp(areaAt(s, n - 1));
     camp.armed = false;
     change(x => { x.point = n; x.seed = s.seed; });
-    text = 'Boss besiegt! An der Partikelquelle kannst du rasten und speichern.';
+    text = `${bossName(n)} besiegt! An der Partikelquelle kannst du rasten und speichern.`;
     showToast(text);
   }
   // Zwischen den Stufen erwacht je ein Mal
@@ -313,12 +316,14 @@ function storyCleared(n) {
     const message = text;
     if (boss) setTimeout(() => showToast(message), 2600); else showToast(message);
   }
-  const stage = stageFor(s.streak);
+  const stage = stageAt(s.streak, n);
   if (stage && player.stage < stage) {
     setPlayerStage(stage, true, spawnBurst);
     change(x => { x.echo = Math.max(x.echo, stage); }); // bleibt ab jetzt erhalten
+    if (stage === 4) noteStory('symbiose');
     if (stage >= 3) openPragungModal(false, null);
   }
+  if (n === 15) twistStory();
   if (boss) saveRun();
 }
 
@@ -719,7 +724,7 @@ export function damagePlayer(dmg, skipParry = false, source = null, unblockable 
       player.hp = player.maxHp;
       spawnFct('AUTO-HEILUNG', player.x, 2.7, player.z, '#34d399', 14);
     } else {
-      if (state.story) die();
+      if (state.story) { hideStory(); die(); }
       showEndScreen(false);
     }
   }

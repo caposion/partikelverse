@@ -178,10 +178,12 @@ export function die() {
   const p = state.player;
   return change(s => {
     s.orb = s.res > 0 ? { x: p.x, z: p.z, amount: s.res } : null;
+    const inked = Object.keys(p.ink || {}).length > 0;
+    s.story = { seen: [], pool: [], ...s.story, died: true, inkLost: inked, inked: false };
     s.res = 0; s.run = null; s.newMarks = {}; s.echo = Math.max(s.echo, p.stage);
   });
 }
 
 export function newWorld(id) {
-  writeSave(id, { ...loadSave(id), seed: null, point: 0, run: null, orb: null, newMarks: {}, echo: 0, woken: null, wakes: 0, best: 0 });
+  writeSave(id, { ...loadSave(id), seed: null, point: 0, run: null, orb: null, newMarks: {}, story: null, xp: 0, far: 0, echo: 0, woken: null, wakes: 0, best: 0 });
 }

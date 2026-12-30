@@ -4,6 +4,7 @@ import { getCharById, MARK_NAMES, ZONES } from '../data/universeData.js';
 import {
   save, levelUp, levelCost, MAX_LEVEL, slotsFor, nextSlotAt, markCount, storyChar,
   openZones, addMark, NEW_MARKS, INKS, INK_ZONES, saveRun, hpBonus, inkCost, change, sleepingCount, inkBlock } from '../progress.js';
+import { noteStory } from './storyUi.js';
 import { syncMarks } from '../combat/marks.js';
 import { loadPlayerModel } from '../world/characterMesh.js';
 import { sfx, updateHud, showToast } from './hud.js';
@@ -100,7 +101,7 @@ function render() {
     renderInkPicker(el('restTattoos'), s.level, (zone, mark) => {
       if (save().res < cost) return;
       st.res = change(x => { x.res -= cost; }).res;
-      setInk(p, zone, mark); st.tattooedAt = s.point; st.inkCount = (st.inkCount || 0) + 1;
+      setInk(p, zone, mark); noteStory('inked'); st.tattooedAt = s.point; st.inkCount = (st.inkCount || 0) + 1;
       refreshBody(); saveRun();
       sfx.parry(); showToast(`Gestochen: ${INKS[mark].title} (${INK_ZONES[zone]})`); render();
     }, { cost, res: s.res }, zone => inkBlock(ch, zone));
@@ -126,7 +127,7 @@ function render() {
   el('restMarks').querySelectorAll('[data-pick]').forEach(b => {
     b.onclick = () => {
       const [z, m] = b.dataset.pick.split(':');
-      addMark(z, m); refreshBody(); saveRun();
+      addMark(z, m); noteStory('marked'); refreshBody(); saveRun();
       sfx.levelUp(); showToast(`${MARK_NAMES[m]} bleibt für immer`); render();
     };
   });

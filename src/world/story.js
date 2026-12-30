@@ -17,13 +17,18 @@ const opposite = { n: 's', s: 'n', e: 'w', w: 'e' };
 
 // ---------- Fortschritt ----------
 // Stufen nach geschafften Gebieten. Einmal erreicht, bleiben sie auch nach einem Tod (bis zur neuen Welt).
-const NEED = { 1: 0, 2: 6, 3: 18, 4: 35 };
+const NEED = { 1: 0, 2: 6, 3: 18, 4: 26 };
+// Erfahrung: ein neues Gebiet zählt voll, ein wiederholtes nur ein Drittel.
+// Stufe 4 gibt es trotzdem nie vor Akt V.
+export const REPEAT_XP = 1 / 3, STAGE4_FROM = 21;
+export const areaXp = (n, far) => (n > far ? 1 : REPEAT_XP);
+export const stageAt = (xp, n) => (stageFor(xp) === 4 && n < STAGE4_FROM ? 3 : stageFor(xp));
 // Gegner sind auf die späteren Stufen abgestimmt: langsamer aufsteigen soll nicht schwerer heißen
 const STAGE_POWER = [0, 0.78, 1, 1.15, 1.3];
 const BEFORE = n => [[15, 4], [8, 3], [3, 2]].find(([need]) => n >= need)?.[1] || 1;
 const ease = n => STAGE_POWER[stageFor(n)] / STAGE_POWER[BEFORE(n)];
 export const stageStreak = stage => NEED[stage] || 0;
-export const stageFor = streak => [4, 3, 2].find(st => streak >= NEED[st]) || 1;
+export const stageFor = streak => [4, 3, 2].find(st => streak >= NEED[st] - 0.01) || 1;
 export function stageProgress(streak, stage) {
   if (stage >= 4) return 100;
   return Math.max(0, Math.min(99, (streak - NEED[stage]) / (NEED[stage + 1] - NEED[stage]) * 100));
@@ -245,7 +250,7 @@ function dropArea(s, i) {
 export function buildStory(seed, from = 0) {
   loadArena();
   DOCK.on = false;
-  const s = { ...newPath(seed), seed, areas: [], shapeOf: [], area: from, active: false, cleared: from, t: 0, zone: Math.floor(from / ZONE), streak: 0, tattoos: [], res: 0, orb: null };
+  const s = { ...newPath(seed), seed, areas: [], shapeOf: [], area: from, active: false, cleared: from, far: from, t: 0, zone: Math.floor(from / ZONE), streak: 0, tattoos: [], res: 0, orb: null };
   state.story = s;
   extendPath(s, from);
   setArenaLook({ theme: zoneTheme(s, from), docks: false });
