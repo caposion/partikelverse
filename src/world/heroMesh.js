@@ -8,6 +8,7 @@ import { state } from '../state.js';
 import { generateSkin } from '../data/skinGenerator.js';
 import { appearanceOf } from '../data/appearance.js';
 import { buildWeapon } from './weapons.js';
+import { weaponMaterial } from './weaponMaterial.js';
 
 const THREE = window.THREE;
 const SCALE = 1.4;                       // Modell ist 1,75 m, das Spiel rechnet mit ca. 2,45
@@ -308,7 +309,9 @@ export function buildHeroMesh(evalDef) {
   grip.quaternion.setFromEuler(new THREE.Euler(0, 0, -0.4)).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.85, 0, 0))).invert();
   hand.add(grip);
   const weaponGroup = new THREE.Group(); grip.add(weaponGroup);
-  const weaponMesh = buildWeapon(evalDef.weaponKind, primary);
+  // Ab gen 2: Werkstoff vom Sekundär-Talent; zweimal dasselbe Talent = reine Form aus dem Element
+  const made = evalDef.raw?.gen >= 2 ? weaponMaterial(evalDef) : null;
+  const weaponMesh = buildWeapon(evalDef.weaponKind, primary, made);
   weaponGroup.add(weaponMesh);
   const shieldMesh = new THREE.Mesh(
     new THREE.CylinderGeometry(0.95, 0.95, 1.2, 40, 1, true, -Math.PI * 0.38, Math.PI * 0.76),
