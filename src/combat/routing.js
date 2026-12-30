@@ -76,6 +76,27 @@ function climbOnto(c) {
   spawnFct('OBEN!', p.x, 2.8, p.z, '#d8dde6', 15);
 }
 
+// ---------- Tätowierungen: welche Fähigkeit ein Zeichen für diesen Charakter bedeutet ----------
+// Zeichen mit zwei Fähigkeiten: das (erste) Element entscheidet.
+export function inkType(mark, elem) {
+  if (mark === 'spiral') return ['water', 'metal', 'bio', 'frost'].includes(elem) ? 'water' : 'gas';
+  if (mark === 'impuls') return ['electric', 'mind', 'acoustic', 'metal', 'crystal'].includes(elem) ? 'electric' : 'fire';
+  if (mark === 'leit') return 'thread';
+  if (mark === 'waben') return 'structure';
+  return null;
+}
+
+export function legsType() {
+  const ev = state.currentEval;
+  return inkType(state.player.ink?.legs, ev.t1.elem) || routeOf(ev).legs;
+}
+
+// side: 'rightArm' oder 'leftArm'. Den linken Arm gibt es erst mit Tätowierung.
+export function armType(side = 'rightArm') {
+  const ev = state.currentEval, own = inkType(state.player.ink?.[side], ev.t1.elem);
+  return own || (side === 'rightArm' ? routeOf(ev).arms : null);
+}
+
 // Beine. mx/mz: Laufrichtung (normiert)
 export function legRoute(type, mx, mz, api) {
   const p = state.player;
@@ -207,6 +228,7 @@ export function armRoute(type, api) {
 export function updateRouting(dt, api) {
   const p = state.player;
   if (p.armCd > 0) p.armCd -= dt;
+  if (p.armCd2 > 0) p.armCd2 -= dt;
   if (p.noBlockT > 0) p.noBlockT -= dt;
   if (p.glideT > 0) {
     p.glideT -= dt;
@@ -266,7 +288,7 @@ export function updateRouting(dt, api) {
   // Sprungbogen
   if (p.leapT > 0) {
     p.leapT -= dt;
-    if (p.leapT <= 0 && routeOf(state.currentEval).legs === 'structure') {
+    if (p.leapT <= 0 && legsType() === 'structure') {
       const under = state.covers.find(c => c.alive && Math.abs(p.x - c.x) < c.w / 2 && Math.abs(p.z - c.z) < c.d / 2);
       if (under) climbOnto(under);
     }
