@@ -99,15 +99,22 @@ export function inkType(mark, elem) {
   return null;
 }
 
+// Ab gen 3 bestimmt auch ein angeborenes Mal, was Beine und Arme können
+export const markType = (m, elem) => inkType(m === 'wabe' ? 'waben' : m, elem);
+const innateType = (zone, ev) => {
+  const m = ev.raw.gen >= 3 && state.player.zones?.[zone]?.m;
+  return m && m !== 'none' ? markType(m, ev.t1.elem) : null;
+};
+
 export function legsType() {
   const ev = state.currentEval;
-  return inkType(state.player.ink?.legs, ev.t1.elem) || routeOf(ev).legs;
+  return inkType(state.player.ink?.legs, ev.t1.elem) || innateType('legs', ev) || routeOf(ev).legs;
 }
 
 // side: 'rightArm' oder 'leftArm'. Den linken Arm gibt es erst mit Tätowierung.
 export function armType(side = 'rightArm') {
   const ev = state.currentEval, own = inkType(state.player.ink?.[side], ev.t1.elem);
-  return own || (side === 'rightArm' ? routeOf(ev).arms : null);
+  return own || innateType(side, ev) || (side === 'rightArm' ? routeOf(ev).arms : null);
 }
 
 // Beine. mx/mz: Laufrichtung (normiert)
