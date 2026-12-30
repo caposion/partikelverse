@@ -1,6 +1,8 @@
 // Tätowierer: erst Körperteil wählen, dann das Zeichen. Jede Karte zeigt, welche Fähigkeit dabei herauskommt.
 import { state } from '../state.js';
 import { INKS, INK_ZONES } from '../progress.js';
+import { MARK_NAMES } from '../data/universeData.js';
+import { EYE, HEART } from '../data/organs.js';
 import { ROUTES, inkType, legsType, armType } from '../combat/routing.js';
 
 export function setInk(p, zone, mark) {
@@ -9,8 +11,12 @@ export function setInk(p, zone, mark) {
 
 // Was ein Körperteil gerade kann (ink = null: was er ohne Tätowierung könnte)
 function ability(zone, mark) {
-  if (zone === 'chest') return mark ? { name: 'RUNDUM', text: 'Deine Schläge treffen ringsum, auch hinter dir.' } : null;
   const elem = state.currentEval.t1.elem;
+  if (zone === 'head') return mark ? { name: EYE[elem][0], text: EYE[elem][1] } : null;
+  if (zone === 'chest') {
+    if (mark === 'herz') return { name: HEART[elem][0], text: HEART[elem][1] };
+    return mark ? { name: 'RUNDUM', text: 'Deine Schläge treffen ringsum, auch hinter dir.' } : null;
+  }
   const type = mark ? inkType(mark, elem) : zone === 'legs' ? legsType() : armType(zone);
   if (!type) return null;
   const r = ROUTES[type][zone === 'legs' ? 'leg' : 'arm'];
@@ -20,33 +26,46 @@ function ability(zone, mark) {
 function current(zone) {
   const own = state.player.ink?.[zone];
   const a = ability(zone, own);
-  return a ? a.name : zone === 'chest' ? 'frei' : 'keine';
+  return a ? a.name : zone === 'head' || zone === 'chest' ? 'frei' : 'keine';
+}
+
+// Ein angeborenes Mal an der Stelle wird vom Tattoo überdeckt
+function covers(zone) {
+  const m = state.player.zones?.[zone === 'chest' ? 'torso' : zone]?.m;
+  return m && m !== 'none' && !state.player.ink?.[zone] ? MARK_NAMES[m] : '';
 }
 
 let openZone = 'legs';
 
-export function renderInkPicker(box, level, onPick) {
+// price = { cost, res } in der Story, sonst kostenlos
+export function renderInkPicker(box, level, onPick, price = null) {
   const own = state.player.ink || {};
+  const poor = price && price.res < price.cost;
   const zones = Object.entries(INK_ZONES).map(([z, label]) => `
     <button data-zone="${z}" class="rounded-lg px-2 py-1.5 text-left border ${z === openZone ? 'bg-amber-500/25 border-amber-300' : 'bg-slate-900/80 border-slate-700'}">
       <div class="text-[11px] font-black text-white">${label}</div>
       <div class="text-[10px] text-amber-300">${current(z)}${own[z] ? ' · ' + INKS[own[z]].title : ''}</div>
     </button>`).join('');
 
+  const hidden = covers(openZone);
+  const note = [price ? `Kostet ✦ ${price.cost}${poor ? ` (du hast ✦ ${price.res})` : ''}. Jedes weitere Tattoo in diesem Leben wird teurer.` : '',
+    hidden ? `Überdeckt: ${hidden}. Es wirkt dann nicht mehr, bis du stirbst.` : ''].filter(Boolean).join(' ');
+
   const marks = Object.entries(INKS).filter(([, ink]) => ink.zones.includes(openZone)).map(([id, ink]) => {
     const a = ability(openZone, id), locked = ink.level > level, has = own[openZone] === id;
     // Nichts verschwenden: was das Körperteil gerade schon kann, lässt sich nicht stechen
     const same = !has && ability(openZone, own[openZone])?.name === a.name;
+    const off = locked || has || same || poor;
     return `
-    <button data-ink="${id}" ${locked || has || same ? 'disabled' : ''} style="opacity:${locked || has || same ? 0.5 : 1}" class="text-left rounded-xl p-2.5 bg-slate-900/90 border border-amber-500/40 hover:border-amber-300 transition">
+    <button data-ink="${id}" ${off ? 'disabled' : ''} style="opacity:${off ? 0.5 : 1}" class="text-left rounded-xl p-2.5 bg-slate-900/90 border border-amber-500/40 hover:border-amber-300 transition">
       <div class="text-xs font-black text-white">${ink.title} → ${a.name}${has ? ' (gestochen)' : ''}${same ? ' (kannst du schon)' : ''}${locked ? ` · ab Level ${ink.level}` : ''}</div>
       <div class="text-[10.5px] text-slate-300 mt-0.5">${a.text}</div>
     </button>`;
   }).join('');
 
-  box.innerHTML = `<div class="grid grid-cols-2 gap-1">${zones}</div>${marks}`;
+  box.innerHTML = `<div class="grid grid-cols-2 gap-1">${zones}</div>${note ? `<div class="text-[10.5px] text-amber-200">${note}</div>` : ''}${marks}`;
   box.querySelectorAll('[data-zone]').forEach(b => {
-    b.onclick = () => { openZone = b.dataset.zone; renderInkPicker(box, level, onPick); };
+    b.onclick = () => { openZone = b.dataset.zone; renderInkPicker(box, level, onPick, price); };
   });
   box.querySelectorAll('[data-ink]').forEach(b => {
     b.onclick = () => {
