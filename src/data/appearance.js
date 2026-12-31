@@ -3,6 +3,9 @@ const HAIR = { tousled: 'stachel', short: 'kurz', ponytail: 'zopf', bun: 'dutt',
 const hex = v => '#' + (v >>> 0).toString(16).padStart(6, '0').slice(-6);
 const round = v => Math.round(v * 100) / 100;
 
+// Körperform ist reine Optik: gleiche Werte, gleiche Fähigkeiten
+export const BODIES = [['m', 'Mann'], ['f', 'Frau']];
+
 export const HEADGEAR = [['ohne', 'Ohne'], ['headband', 'Stirnband'], ['goggles', 'Schutzbrille'], ['visor', 'Visier'], ['mask', 'Maske'], ['headphones', 'Kopfhörer'], ['hood', 'Kapuze']];
 
 export const OUTFITS = [['vest', 'Weste'], ['suit', 'Einsatzanzug'], ['jacket', 'Jacke'], ['coat', 'Mantel'], ['parka', 'Parka'], ['armor', 'Panzer'], ['harness', 'Gurtzeug']];
@@ -28,7 +31,7 @@ export function defaultAppearance(ch, look) {
     head: look.head || 'ohne',
     outfit: look.outfit, acc: look.extras.filter(e => ACCESSORIES.some(([id]) => id === e)),
     pattern: 'abnutzung', color2: hex(look.accent), brows: 'normal', scratch: 'ohne', paint: 'ohne', paintColor: '#b8342a',
-    height: 1, shoulders: round(1 + b * 0.4), chest: round(1 + b * 0.45), waist: round(1 + b * 0.6), hips: round(1 + b * 0.25),
+    body: 'm', height: 1, shoulders: round(1 + b * 0.4), chest: round(1 + b * 0.45), waist: round(1 + b * 0.6), hips: round(1 + b * 0.25),
     arms: round(1 + b * 0.8), legs: round(1 + b * 0.55)
   };
 }

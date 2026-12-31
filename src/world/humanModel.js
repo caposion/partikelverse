@@ -1,10 +1,11 @@
 // Grundkörper dekodieren, Statur verformen, Kleidungszonen bestimmen. Reine Geometrie ohne Three.js.
 import { BASE_BODY } from '../data/baseBody.js';
+import { BASE_BODY_F } from '../data/baseBodyF.js';
 
 const bytes = s => Uint8Array.from(atob(s), c => c.charCodeAt(0)).buffer;
 
-export function decodeBody() {
-  const d = BASE_BODY;
+export function decodeBody(kind) {
+  const d = kind === 'f' ? BASE_BODY_F : BASE_BODY;
   return {
     bones: d.bones,
     pos: new Float32Array(bytes(d.pos)),

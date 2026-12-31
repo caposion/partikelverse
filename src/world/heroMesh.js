@@ -18,13 +18,13 @@ const THREE = window.THREE;
 const SCALE = 1.4;                       // Modell ist 1,75 m, das Spiel rechnet mit ca. 2,45
 const HEAD = [0, 1.635, -0.012];
 
-let base = null;
-function baseData() {
-  if (!base) {
-    const body = decodeBody();
-    base = { body, z: zones(body), head: measureHead(body.pos, body.idx) };
+const bases = {};
+function baseData(kind) {
+  if (!bases[kind]) {
+    const body = decodeBody(kind);
+    bases[kind] = { body, z: zones(body), head: measureHead(body.pos, body.idx) };
   }
-  return base;
+  return bases[kind];
 }
 
 // Kleidungsgrenzen pro Pixel, dadurch saubere Kanten auf dem groben Netz
@@ -102,13 +102,14 @@ function buildSkeleton(body, shape) {
 }
 
 export function buildHeroMesh(evalDef) {
-  const { body, z, head } = baseData();
   const ch = evalDef.raw || {};
   const look = generateSkin(evalDef), a = appearanceOf(ch, look);
+  const female = a.body === 'f';
+  const { body, z, head } = baseData(female ? 'f' : 'm');
   const primary = evalDef.colorHex, accent = evalDef.accentHex;
 
   const g = new THREE.Group();
-  const figure = new THREE.Group(); figure.scale.setScalar(SCALE * a.height); g.add(figure);
+  const figure = new THREE.Group(); figure.scale.setScalar(SCALE * a.height * (female ? 0.97 : 1)); g.add(figure);
   // Ab gen 4 spiegeln: so sitzt die Waffe auch anatomisch am rechten Arm der Figur
   if (ch.gen >= 4) figure.scale.x = -figure.scale.x;
 
@@ -188,8 +189,8 @@ export function buildHeroMesh(evalDef) {
   const paintStripes = (lines, color, lift) => strands(buildStripes(head, lines, lift), new THREE.Color(color));
   const mirror = line => line.map(([az, y, w]) => [-az, y, w]);
   if (a.head !== 'hood') { const hair = buildHair(head, a.hair, { seed: (ch.seed || 7) % 1000 }); strands(hair, hairColor); inked(hair); }
-  strands(buildBeard(head, a.beard), hairColor);
-  if (a.brows !== 'ohne') strands(buildBrows(head, { dick: 2, duenn: 0.5 }[a.brows] || 1), hairColor.clone().multiplyScalar(0.55));
+  if (!female) strands(buildBeard(head, a.beard), hairColor);
+  if (a.brows !== 'ohne') strands(buildBrows(head, ({ dick: 2, duenn: 0.5 }[a.brows] || 1) * (female ? 0.7 : 1)), hairColor.clone().multiplyScalar(0.55));
   // Bemalung liegt unter den Augen, Kratzer darüber
   const cheek = [[[0.38, 1.6, 0.0028], [0.72, 1.597, 0.0012]], [[0.4, 1.588, 0.0028], [0.68, 1.583, 0.0012]]];
   const PAINT = {

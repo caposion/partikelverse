@@ -10,7 +10,7 @@ import {
 import { evaluateChar } from '../data/dnaEngine.js';
 import { loadPlayerModel } from '../world/characterMesh.js';
 import { HAIR_STYLES, BEARD_STYLES } from '../world/hair.js';
-import { HEADGEAR } from '../data/appearance.js';
+import { HEADGEAR, BODIES } from '../data/appearance.js';
 import { syncStageVisuals } from '../combat/evolution.js';
 import { ROUTES, routeOf, markType } from '../combat/routing.js';
 import { legKey } from '../data/legMoves.js';
@@ -376,7 +376,7 @@ const TABS = [
   ['clothes', 'Kleidung', [['pick', 'outfit', 'Überwurf', OUTFITS], ['pick', 'top', 'Oberteil', [['langarm', 'Langarm'], ['shirt', 'Shirt'], ['weste', 'Ärmellos'], ['haut', 'Ohne']]], ['color', 'topColor', 'Farbe Oberteil', CLOTHCOLORS], ['pick', 'pants', 'Hose', [['lang', 'Lang'], ['kurz', 'Kurz']]], ['color', 'pantsColor', 'Farbe Hose', CLOTHCOLORS], ['pick', 'boots', 'Schuhwerk', BOOTS], ['pick', 'gloves', 'Handschuhe', [['ja', 'Ja'], ['nein', 'Nein']]]]],
   ['pattern', 'Muster', [['pick', 'pattern', 'Stoff', PATTERNS], ['color', 'color2', 'Zweite Farbe', CLOTHCOLORS]]],
   ['gear', 'Zubehör', [['multi', 'acc', 'Mehrere möglich', ACCESSORIES]]],
-  ['body', 'Körper', [['slider', 'height', 'Größe', 0.9, 1.1], ['slider', 'shoulders', 'Schultern', 0.82, 1.25], ['slider', 'chest', 'Brust', 0.82, 1.3], ['slider', 'waist', 'Taille', 0.78, 1.35], ['slider', 'hips', 'Hüfte', 0.85, 1.2], ['slider', 'arms', 'Arme', 0.75, 1.45], ['slider', 'legs', 'Beine', 0.8, 1.3]]],
+  ['body', 'Körper', [['pick', 'body', 'Körperform', BODIES], ['slider', 'height', 'Größe', 0.9, 1.1], ['slider', 'shoulders', 'Schultern', 0.82, 1.25], ['slider', 'chest', 'Brust', 0.82, 1.3], ['slider', 'waist', 'Taille', 0.78, 1.35], ['slider', 'hips', 'Hüfte', 0.85, 1.2], ['slider', 'arms', 'Arme', 0.75, 1.45], ['slider', 'legs', 'Beine', 0.8, 1.3]]],
   ['info', 'Info', []]
 ];
 let lookTab = 'clothes';
@@ -421,7 +421,7 @@ function renderLook() {
   };
   const names = lookTab === 'body' ? `<div class="lk-names">${[['name', 'Name'], ['nick', 'Spitzname']].map(([key, label]) =>
     `<label>${label}<input type="text" maxlength="28" data-rename="${key}" value="${attr(draft[key])}"></label>`).join('')}</div>` : '';
-  box.innerHTML = names + (TABS.find(t => t[0] === lookTab)[2] || []).map(row).join('')
+  box.innerHTML = names + (TABS.find(t => t[0] === lookTab)[2] || []).filter(([, key]) => key !== 'beard' || a.body !== 'f').map(row).join('')
     + (lookTab === 'pattern' ? '<div class="lk-hint">Weitere Muster gibt es durch das Entdeckungsbuch.</div>' : '');
 
   // Umbenennen ändert nur die Anzeige: das Aussehen bleibt am ursprünglichen Namen hängen
@@ -610,7 +610,10 @@ export function initEditorUi(cbs) {
   };
   document.getElementById('btnFinSkin').onclick = () => {
     draft.skinVariant = (draft.skinVariant || 0) + 1;
+    // Die Körperform bleibt beim Würfeln erhalten
+    const shape = draft.appearance?.body;
     delete draft.appearance;
+    if (shape) draft.appearance = { body: shape };
     const stage = state.player.stage;
     saveDraftToStorage(false);
     renderStep4();
