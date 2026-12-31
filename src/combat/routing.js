@@ -11,6 +11,8 @@ import { runLicht } from './legLicht.js';
 import { runRiss } from './legRiss.js';
 import { isMoreLeg, runMore } from './legMore.js';
 import { LEG_MOVES, legKey } from '../data/legMoves.js';
+import { ARM_MOVES, armKey } from '../data/armMoves.js';
+import { runArm } from './armMore.js';
 
 const THREE = window.THREE;
 
@@ -33,6 +35,11 @@ Object.entries(LEG_MOVES).forEach(([key, leg]) => { ROUTES[key] = { leg }; });
 // Ab gen 4 hilft der linke Arm: eigene Fähigkeiten (h_…), der rechte Arm ist die Waffe
 const HELP_COST = { riss: 20, lichtenberg: 22, spiral: 20, ring: 18, wabe: 20, leit: 14, impuls: 20 };
 Object.entries(HELPER).forEach(([mark, [name, text]]) => { ROUTES['h_' + mark] = { arm: [name, text, 0, HELP_COST[mark]] }; });
+
+// Linker Arm: je Element eine eigene Fähigkeit, gleiche Kosten wie das Zeichen
+Object.entries(ARM_MOVES).forEach(([mark, elems]) => Object.entries(elems).forEach(([elem, [name, text]]) => {
+  ROUTES[`h_${mark}_${elem}`] = { arm: [name, text, 0, HELP_COST[mark]] };
+}));
 
 export function routeOf(ev) {
   const elem = ev.t1.elem, tier = ev.tier;
@@ -135,13 +142,13 @@ export function armType(side = 'rightArm') {
   const ev = state.currentEval;
   if (isForged()) {
     const { mark } = armMark(side);
-    return side === 'leftArm' && HELPER[mark] ? 'h_' + mark : null;
+    return side === 'leftArm' && HELPER[mark] ? armKey(mark, ev.t1.elem) : null;
   }
   const own = inkType(state.player.ink?.[side], ev.t1.elem);
   return own || innateType(side, ev) || (side === 'rightArm' ? routeOf(ev).arms : null);
 }
 
-const legHelpers = { around, hit: hitWith, smokeWall, ring, pull: pullTo, anchor: threadAnchor };
+export const legHelpers = { around, hit: hitWith, smokeWall, ring, pull: pullTo, anchor: threadAnchor };
 
 // Beine. mx/mz: Laufrichtung (normiert)
 export function legRoute(type, mx, mz, api) {
@@ -248,7 +255,10 @@ export function armRoute(type, api, strong = false) {
   const p = state.player, fx_ = Math.sin(p.angle), fz = Math.cos(p.angle), power = p.mods.damageMult;
   const recoil = (speed) => { p.dashVx = -fx_ * speed; p.dashVz = -fz * speed; p.dashTimer = 0.16; };
 
-  if (type.startsWith('h_')) return helper(type.slice(2), api, strong);
+  if (type.startsWith('h_')) {
+    const [, mark, elem] = type.split('_');
+    return elem ? runArm(mark, elem, api, legHelpers, strong) : helper(mark, api, strong);
+  }
 
   if (type === 'fire') {
     sfx.fire(); ring(p.x, p.z, 4, 0xff7a22);

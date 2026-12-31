@@ -1,4 +1,5 @@
 import { loadSave, slotsFor, markCount } from '../progress.js';
+import { unlockedPatterns } from '../data/book.js';
 import { OUTFITS, ACCESSORIES, PATTERNS, BROWS, SCRATCHES, PAINTS } from '../data/appearance.js';
 import { state } from '../state.js';
 import {
@@ -12,6 +13,7 @@ import { HEADGEAR } from '../data/appearance.js';
 import { syncStageVisuals } from '../combat/evolution.js';
 import { ROUTES, routeOf, markType } from '../combat/routing.js';
 import { legKey } from '../data/legMoves.js';
+import { armKey } from '../data/armMoves.js';
 import { STRIKE } from '../combat/strikeMarks.js';
 import { sfx, showToast, renderCharCards } from './hud.js';
 
@@ -26,7 +28,7 @@ function bodyType(ev, zone) {
   if (ev.raw.gen >= 4 && zone !== 'legs') {
     // Ab gen 4: rechts die Waffe (kein Knopf), links der Helfer
     const own = ev.raw.zones?.[zone]?.m;
-    return zone === 'leftArm' && own && own !== 'none' ? 'h_' + own : null;
+    return zone === 'leftArm' && own && own !== 'none' ? armKey(own, ev.t1.elem) : null;
   }
   const m = ev.raw.gen >= 3 && ev.raw.zones?.[zone]?.m;
   if (m && m !== 'none') return zone === 'legs' ? legKey(m, markType(m, ev.t1.elem), ev.t1.elem) : markType(m, ev.t1.elem);
@@ -357,6 +359,7 @@ function renderLook() {
 
   const chip = (key, v, t, on) => `<button class="lk-chip ${on ? 'on' : ''}" data-look="${key}" data-value="${v}">${t}</button>`;
   const row = ([kind, key, label, x, y]) => {
+    if (key === 'pattern') x = [...x, ...unlockedPatterns()];
     if (kind === 'slider') return `<label class="lk-slider"><span>${label}</span><input type="range" data-slide="${key}" min="${x}" max="${y}" step="0.01" value="${a[key]}"></label>`;
     let inner;
     if (kind === 'color') inner = x.map(c => `<button class="lk-swatch ${String(a[key]).toLowerCase() === c ? 'on' : ''}" style="background:${c}" data-look="${key}" data-value="${c}" aria-label="${c}"></button>`).join('')
@@ -369,7 +372,8 @@ function renderLook() {
   };
   const names = lookTab === 'body' ? `<div class="lk-names">${[['name', 'Name'], ['nick', 'Spitzname']].map(([key, label]) =>
     `<label>${label}<input type="text" maxlength="28" data-rename="${key}" value="${attr(draft[key])}"></label>`).join('')}</div>` : '';
-  box.innerHTML = names + (TABS.find(t => t[0] === lookTab)[2] || []).map(row).join('');
+  box.innerHTML = names + (TABS.find(t => t[0] === lookTab)[2] || []).map(row).join('')
+    + (lookTab === 'pattern' ? '<div class="lk-hint">Weitere Muster gibt es durch das Entdeckungsbuch.</div>' : '');
 
   // Umbenennen ändert nur die Anzeige: das Aussehen bleibt am ursprünglichen Namen hängen
   box.querySelectorAll('[data-rename]').forEach(el => {

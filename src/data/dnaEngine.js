@@ -1,13 +1,15 @@
 import { weaponTitle, detailOf, BUILDS } from './armForms.js';
 import { constructOf, constructName, BUILD, FUSIONS } from './constructForms.js';
-import { STRIKE, HELPER } from '../combat/strikeMarks.js';
+import { STRIKE } from '../combat/strikeMarks.js';
 import { moveFor } from './moves.js';
 import { getTalent, QUIRKS, makeDefaultZones } from './universeData.js';
 import { traitLines, DENSITY } from './traits.js';
 import { weaponKindOf, WEAPON_NAMES } from './weaponKinds.js';
 import { WEGE, MATERIALS } from './wege.js';
-import { CHEST_REACTION, HEAD_SIGHT } from './markEffects.js';
+import { HEAD_SIGHT } from './markEffects.js';
+import { chestInfo } from './chestMoves.js';
 import { legTitle } from './legMoves.js';
+import { helperInfo } from './armMoves.js';
 import { FORM_NAMES, STYLES, FLAVOR, SPECIAL_COLORS } from './forms.js';
 
 export function mulberry32(a) {
@@ -51,8 +53,8 @@ function markLines(zones, elem, gen) {
   const weapon = { riss: ' Die Waffe stößt härter.', lichtenberg: ' Schläge springen auf Nachbarn.', spiral: ' Schläge reichen weiter.' };
   return Object.entries(zones).filter(([, z]) => z.m !== 'none').map(([id, z]) => {
     if (gen >= 4 && id === 'rightArm') return `Schlagarm: ${STRIKE[z.m][1]}${z.f ? ' Erzwungen: stärker, kostet beim Auslösen Partikel.' : ''}`;
-    if (gen >= 4 && id === 'leftArm') return `Linker Arm (ab Stufe 2): ${HELPER[z.m][1]}.${z.f ? ' Erzwungen: stärker und teurer.' : ''}`;
-    const text = id === 'head' ? HEAD_SIGHT[z.m] : id === 'torso' ? CHEST_REACTION[z.m]
+    if (gen >= 4 && id === 'leftArm') return `Linker Arm (ab Stufe 2): ${helperInfo(z.m, elem)[0]} – ${helperInfo(z.m, elem)[1]}.${z.f ? ' Erzwungen: stärker und teurer.' : ''}`;
+    const text = id === 'head' ? HEAD_SIGHT[z.m] : id === 'torso' ? chestInfo(z.m, elem)?.[1]
       : id === 'legs' ? `${legs[z.m]}.`
         : `${arm[z.m]} (ab Stufe 2).${id === 'rightArm' ? weapon[z.m] || '' : ''}`;
     return `${ZONE_NAMES[id]}: ${text}`;

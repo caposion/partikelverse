@@ -1,3 +1,6 @@
+import { ask } from './nav.js';
+import { clock, dailyLabel, recordTime, bestToday } from '../world/daily.js';
+import { showReport } from '../combat/report.js';
 import { state, MAX_WAVES, boundParticles } from '../state.js';
 import { stageProgress, nextDirName, record } from '../world/story.js';
 import { save } from '../progress.js';
@@ -138,15 +141,43 @@ export function renderCharCards(onEditChar, onSelectSync) {
   grid.querySelectorAll('[data-del]').forEach(b => {
     b.onclick = e => {
       e.stopPropagation();
-      deleteCustomChar(b.dataset.del);
-      if (state.selectedCharId === b.dataset.del) state.selectedCharId = 'jonas';
-      state.currentEval = evaluateChar(getCharById(state.selectedCharId));
-      loadPlayerModel(state.currentEval);
-      if (onSelectSync) onSelectSync();
-      renderCharCards(onEditChar, onSelectSync);
-      showToast('Charakter gelöscht.');
+      const id = b.dataset.del;
+      ask({
+        title: `„${getCharById(id).name}“ löschen?`,
+        text: 'Der Charakter und sein Spielstand mit Level, Malen und Welt sind dann weg. Das lässt sich nicht rückgängig machen.',
+        yes: 'Endgültig löschen',
+        onYes: () => {
+          deleteCustomChar(id);
+          if (state.selectedCharId === id) state.selectedCharId = 'jonas';
+          state.currentEval = evaluateChar(getCharById(state.selectedCharId));
+          loadPlayerModel(state.currentEval);
+          if (onSelectSync) onSelectSync();
+          renderCharCards(onEditChar, onSelectSync);
+          document.getElementById('btnStart')?.dispatchEvent(new CustomEvent('chargone'));
+          showToast('Charakter gelöscht.');
+        }
+      });
     };
   });
+}
+
+// Tagesarena: Zeit, Bestzeit und ein Satz zum Verschicken
+function showDaily(victory) {
+  let box = document.getElementById('endDaily');
+  if (!state.daily) { box?.remove(); return; }
+  if (!box) { box = document.createElement('div'); box.id = 'endDaily'; box.className = 'death-report'; document.getElementById('endDesc').after(box); }
+  const { key, time } = state.daily, name = getCharById(state.selectedCharId).name.replace(/</g, '&lt;');
+  const best = victory ? recordTime(key, time, name) : bestToday(key);
+  const line = victory ? `Partikelverse Tagesarena ${dailyLabel(key)}: ${clock(time)} mit ${name}` : `Partikelverse Tagesarena ${dailyLabel(key)}: Welle ${state.wave} von ${MAX_WAVES} nach ${clock(time)} mit ${name}`;
+  box.innerHTML = `<p><b>${victory ? `Deine Zeit: ${clock(time)}` : `Gefallen in Welle ${state.wave} nach ${clock(time)}`}</b></p>
+    <p>${best ? `Bestzeit heute: ${clock(best.time)} mit ${best.name}` : 'Heute noch keine Bestzeit.'}</p>
+    <p id="dailyLine" style="user-select:all;-webkit-user-select:all">${line}</p>
+    <button id="btnDailyCopy" class="sheet-btn">Ergebnis kopieren</button>`;
+  const btn = document.getElementById('btnDailyCopy');
+  btn.onclick = () => {
+    const done = () => { btn.textContent = 'Kopiert'; }, fail = () => { btn.textContent = 'Text oben markieren und kopieren'; };
+    if (navigator.clipboard) navigator.clipboard.writeText(line).then(done, fail); else fail();
+  };
 }
 
 export function showEndScreen(victory) {
@@ -165,5 +196,7 @@ export function showEndScreen(victory) {
     <div class="rounded-lg bg-slate-900/90 p-2 border border-slate-700"><div class="text-slate-400">Umwelt</div><div class="text-lg font-black text-emerald-400">${player.stats.env}</div></div>
     <div class="rounded-lg bg-slate-900/90 p-2 border border-slate-700"><div class="text-slate-400">Besiegt</div><div class="text-lg font-black text-amber-400">${player.stats.kills}</div></div>
   `;
+  showReport(victory);
+  showDaily(victory);
   document.getElementById('endOverlay').classList.remove('hidden');
 }

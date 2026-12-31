@@ -1,4 +1,10 @@
+import { initNav, openPause } from './ui/nav.js';
+import { openBook } from './ui/bookSheet.js';
+import { makeDaily, dailyLabel, bestToday, clock } from './world/daily.js';
+import { makeLayout } from './world/arenaGen.js';
+import { resetReport } from './combat/report.js';
 import { refreshBody } from './ui/rest.js';
+import { initBodyButton } from './ui/bodyOverview.js';
 import { STAGE_NAMES , getAllChars } from './data/universeData.js';
 import { buildStory, areaAt, stageStreak } from './world/story.js';
 import { buildCamp } from './world/camp.js';
@@ -34,9 +40,17 @@ function showMenu(screen) {
   ['menuTitle', 'menuMode', 'menuChar', 'menuHelp', 'menuLoad'].forEach(id => document.getElementById(id).classList.toggle('hidden', id !== screen));
 }
 
+function modeLabel() {
+  const m = state.gameMode;
+  document.getElementById('menuModeLabel').textContent = state.daily ? `Tagesarena · ${dailyLabel(state.daily.key)} · 4 Wellen auf Zeit`
+    : m === 'run' ? 'Mini-Run · 4 Wellen' : m === 'story' ? 'Story · Endlos' : 'Freies Training';
+}
+
+// Die Tagesarena ist ein Mini-Run mit festem Aufbau
 function chooseMode(mode) {
-  state.gameMode = mode;
-  document.getElementById('menuModeLabel').textContent = mode === 'run' ? 'Mini-Run · 4 Wellen' : mode === 'story' ? 'Story · Endlos' : 'Freies Training';
+  state.daily = mode === 'daily' ? makeDaily() : null;
+  state.gameMode = mode === 'daily' ? 'run' : mode;
+  modeLabel();
   sfx.init(); sfx.ui();
   const own = getAllChars().filter(c => c.custom);
   if (mode === 'story' && own.length && !getCharById(state.selectedCharId).custom) selectChar(own[own.length - 1].id);
@@ -57,7 +71,10 @@ const ownChar = () => !!getCharById(state.selectedCharId).custom;
 function returnToMenu(screen = 'menuChar') {
   hideStory();
   showMenu(screen);
+  modeLabel();
   state.gameState = 'menu';
+  document.getElementById('dailyTimer')?.classList.add('hidden');
+  document.getElementById('endDaily')?.remove();
   resetDynamicEntities();
   loadArena();
   document.getElementById('hud').classList.add('hidden');
@@ -81,8 +98,10 @@ function startGame() {
   sfx.init(); sfx.ui();
   hideStory();
   resetDynamicEntities();
-  loadArena();
+  if (state.daily) state.daily = makeDaily();
+  loadArena(state.daily ? makeLayout(2, state.daily.seed) : null);
   state.runSeed = Math.floor(Math.random() * 1e9);
+  document.getElementById('dailyTimer').classList.toggle('hidden', !state.daily);
 
   const story = state.gameMode === 'story', saved = story ? loadSave(state.selectedCharId) : null;
   const ch = getCharById(state.selectedCharId);
@@ -146,6 +165,7 @@ function startGame() {
   syncStageVisuals();
   state.gameState = 'playing';
   // Story: die Welt wird gebaut, die Gegner erscheinen beim Betreten der Gebiete
+  resetReport();
   if (story) enterStory(saved);
   else spawnWave(1);
   showStageBanner(player.stage, `STUFE ${player.stage}: ${STAGE_NAMES[player.stage].toUpperCase()}`);
@@ -201,6 +221,7 @@ function describe(s) {
 function resume(id) {
   state.selectedCharId = id;
   state.gameMode = 'story';
+  state.daily = null;
   startGame();
 }
 
@@ -227,7 +248,12 @@ function showSaves() {
 // Spielstand-Zeile auf der Charakterauswahl
 function refreshStoryInfo() {
   const box = document.getElementById('storyInfo'), story = state.gameMode === 'story';
-  box.classList.toggle('hidden', !story);
+  box.classList.toggle('hidden', !story && !state.daily);
+  if (state.daily) {
+    const best = bestToday();
+    document.getElementById('storyInfoText').textContent = best ? `Bestzeit heute: ${clock(best.time)} mit ${best.name}` : 'Heute noch keine Bestzeit. Alle spielen dieselbe Arena.';
+    document.getElementById('btnNewWorld').classList.add('hidden');
+  }
   const s = story ? loadSave(state.selectedCharId) : null;
   const own = ownChar();
   document.getElementById('btnStart').textContent = !story ? 'Arena starten' : !own ? 'Charakter erstellen' : s.seed === null ? 'Welt betreten' : 'Weiterspielen';
@@ -244,18 +270,39 @@ function refreshStoryInfo() {
   };
 }
 
+// Zusätzliche Knöpfe, damit die index.html unverändert bleiben kann
+function addMenuButtons() {
+  const daily = document.createElement('button');
+  daily.id = 'btnModeDaily'; daily.className = 'glass rounded-2xl p-4 text-left col-span-2';
+  daily.innerHTML = '<div class="text-base font-black text-white">📅 Tagesarena</div><div class="text-[11px] text-slate-300 mt-0.5">Heute für alle gleich. 4 Wellen auf Zeit.</div>';
+  document.getElementById('btnModeRun').parentElement.appendChild(daily);
+  daily.onclick = () => chooseMode('daily');
+
+  const book = document.createElement('button');
+  book.id = 'btnBook'; book.className = 'menu-small text-emerald-300'; book.textContent = '📖 Entdeckungsbuch';
+  document.getElementById('btnHowTo').parentElement.prepend(book);
+  book.onclick = () => { sfx.init(); sfx.ui(); openBook(); };
+
+  const timer = document.createElement('div');
+  timer.id = 'dailyTimer'; timer.className = 'hidden';
+  (document.getElementById('hudTop') || document.getElementById('hud')).appendChild(timer);
+}
+
 function wireUiButtons() {
   document.getElementById('charGrid').addEventListener('click', refreshStoryInfo);
+  document.getElementById('btnStart').addEventListener('chargone', () => { refreshStoryInfo(); refreshTitle(); });
   document.getElementById('btnLoad').onclick = showSaves;
   document.getElementById('btnLoadBack').onclick = () => { sfx.ui(); showMenu('menuTitle'); };
   document.getElementById('btnSaveQuit').onclick = () => { closeRest(); returnToMenu('menuTitle'); };
   document.getElementById('btnStart').onclick = startGame;
   document.getElementById('btnRetry').onclick = startGame;
-  document.getElementById('btnMenuToggle').onclick = () => returnToMenu('menuTitle');
+  document.getElementById('btnMenuToggle').onclick = openPause;
+  initNav({ book: openBook, chars: () => returnToMenu('menuChar'), title: () => returnToMenu('menuTitle') });
+  addMenuButtons();
+  initBodyButton();
   document.getElementById('btnBackMenu').onclick = () => returnToMenu('menuChar');
 
   document.getElementById('btnOpenEditor').onclick = () => openEditor(null);
-  document.getElementById('btnHudEditor').onclick = () => openEditor(getCharById(state.selectedCharId));
 
   document.getElementById('btnAudioToggle').onclick = () => {
     sfx.init();
@@ -354,6 +401,7 @@ function tick(now) {
   if (state.gameState === 'playing') {
     updateCombatStep(rawDt);
     updateHud();
+    if (state.daily) document.getElementById('dailyTimer').textContent = `⏱ ${clock(state.daily.time)}`;
   }
 
   const { player } = state;

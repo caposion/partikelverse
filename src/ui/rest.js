@@ -10,7 +10,10 @@ import { loadPlayerModel } from '../world/characterMesh.js';
 import { sfx, updateHud, showToast } from './hud.js';
 import { renderInkPicker, setInk } from './inkPicker.js';
 import { HELPER } from '../combat/strikeMarks.js';
+import { helperInfo } from '../data/armMoves.js';
+import { chestInfo } from '../data/chestMoves.js';
 import { syncStageVisuals } from '../combat/evolution.js';
+import { bodyHtml } from './bodyOverview.js';
 
 const el = id => document.getElementById(id);
 let markZone = 'head';
@@ -111,6 +114,18 @@ function render() {
   el('restNext').textContent = [`Jedes Level: +5 Leben (jetzt +${hpBonus(s.level)})`,
     next ? `neues Mal ab Level ${next}` : '', unlock ? `${unlock.title}-Tattoo ab Level ${unlock.level}` : ''].filter(Boolean).join(' · ');
 
+  // Übersicht "Was habe ich?": bei den Malen offen, beim Tätowierer zum Aufklappen
+  for (const [panel, open] of [['mark', true], ['tattoo', false]]) {
+    const host = el(`restPanel-${panel}`);
+    let box = el(`restBody-${panel}`);
+    if (!box && host?.prepend) {
+      box = document.createElement('details');
+      box.id = `restBody-${panel}`; box.className = 'body-box'; box.open = open;
+      host.prepend(box);
+    }
+    if (box) box.innerHTML = `<summary>Was habe ich?</summary><div class="body-list">${bodyHtml()}</div>`;
+  }
+
   // Tätowierer: eine Tätowierung je Ruheort
   const free = Object.values(INKS).some(i => i.level <= s.level);
   const used2 = st.tattooedAt === s.point;
@@ -140,7 +155,7 @@ function render() {
   if (!zones.includes(markZone)) markZone = zones[0];
   const chips = zones.map(z => `<button data-markzone="${z}" class="rounded-lg px-2 py-1.5 text-[11px] font-black text-white border ${z === markZone ? 'bg-amber-500/25 border-amber-300' : 'bg-slate-900/80 border-slate-700'}">${ZONES[z]}</button>`).join('');
   const hint = markZone === 'leftArm' && ch.gen >= 4 ? '<div class="text-[10.5px] text-amber-200">Mit einem Mal am linken Arm kostet Blocken nicht mehr 20 % weniger.</div>' : '';
-  const label = (z, m, text) => (z === 'leftArm' && ch.gen >= 4 && HELPER[m] ? `${HELPER[m][1]} (ab Stufe 2)` : text);
+  const label = (z, m, text) => (z === 'torso' && chestInfo(m, state.currentEval.t1.elem) ? `${chestInfo(m, state.currentEval.t1.elem)[0]}: ${chestInfo(m, state.currentEval.t1.elem)[1]}` : z === 'leftArm' && ch.gen >= 4 && HELPER[m] ? `${helperInfo(m, state.currentEval.t1.elem)[0]}: ${helperInfo(m, state.currentEval.t1.elem)[1]} (ab Stufe 2)` : text);
   el('restMarks').innerHTML = !zones.length ? '' : `<div class="flex flex-wrap gap-1">${chips}</div>${hint}`
     + NEW_MARKS[markZone].map(([m, text]) => card(`${markZone}:${m}`, `${ZONES[markZone]}: ${MARK_NAMES[m]}`, label(markZone, m, text))).join('');
   el('restMarks').querySelectorAll('[data-markzone]').forEach(b => { b.onclick = () => { markZone = b.dataset.markzone; sfx.ui(); render(); }; });

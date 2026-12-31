@@ -57,8 +57,12 @@ function bodyMaterial(a) {
       if (vLimb.y > 0.3) seam = min(seam, abs(y - uBootH));
       if (seam < 0.007) c = vec3(0.05, 0.035, 0.045);
       diffuseColor.rgb = c;`);
+    // Leuchtende Muster strahlen in der zweiten Farbe
+    if (u.uPattern.value > 99) s.fragmentShader = s.fragmentShader.replace('#include <emissivemap_fragment>',
+      '#include <emissivemap_fragment>\n if (distance(diffuseColor.rgb, uSecond) < 0.02) totalEmissiveRadiance += uSecond * 0.85;');
     hatchShader(s);
   };
+  if (u.uPattern.value > 99) m.customProgramCacheKey = () => 'glow';
   return m;
 }
 

@@ -20,6 +20,8 @@ import { launch, updateConstruct, relayHit, isBuilt } from './constructs.js';
 import { updateMotes, recallMotes, flingMotes } from './motes.js';
 import { MAX_WAVES, state, poolCap } from '../state.js';
 import { scene, camera, dynamicGroup, playerGroup, aimGroup, aimArrow, aimLine, clearGroup, setGate } from '../world/arena3d.js';
+import { dailyWave } from '../world/daily.js';
+import { discover } from '../data/book.js';
 import { loadArena, makeLayout } from '../world/arenaGen.js';
 import { makeParticle, formOf } from '../world/particleForm.js';
 import { showStageBanner, showToast } from '../ui/hud.js';
@@ -28,10 +30,12 @@ import { sfx, spawnFct, flashActionEl, showEndScreen } from '../ui/hud.js';
 import { note } from './memory.js';
 import { resetSenses, updateSenses, blockHit, afterHit, afterBlock, surviveDeath, onParried, onDodged, onHeavy, onKill, enemyTime } from './senses.js';
 import { chestReaction, updateInnate, resetInnate } from './innate.js';
+import { openUp, takeCombo, updateCombo } from './combo.js';
+import { noteAttack, noteHurt } from './report.js';
 import { resetWege, updateWege, onParry, onSwing, onConstructReturn, wegeRange } from './wege.js';
 import { groundY, applyHeight, coverTop } from '../world/terrain.js';
 import { strike as strikeArm, blockFactor, armMark, isForged } from './strikeMarks.js';
-import { ROUTES, legsType, armType, legRoute, armRoute, updateRouting, resetRouting, inSmoke, smokeWall, pullTo } from './routing.js';
+import { legsMark, ROUTES, legsType, armType, legRoute, armRoute, updateRouting, resetRouting, inSmoke, smokeWall, pullTo } from './routing.js';
 import { initEnemyAI, updateEnemyAI, updateIcons, resolveHit, stun } from './ai.js';
 import { elementAttack, updateEffects, dissolve, addEffect, weaponTrail, throwRing } from './effects.js';
 import { setPlayerStage, addResonanz, openPragungModal, updateWeaponVisual } from './evolution.js';
@@ -352,6 +356,10 @@ function rewardStance(en) {
 }
 
 export function spawnWave(w) {
+  if (state.daily) {
+    dailyWave(w, state.daily.seed).forEach(([type, x, z, hp, small]) => createEnemy(type, x, z, false, hp, small));
+    return;
+  }
   if (state.gameMode === 'train') {
     createEnemy('dummy', -5.5, -5.5, false, 500);
     createEnemy('armorDummy', 5.5, -5.5, false, 500);
@@ -538,7 +546,7 @@ export function enterNextArena() {
   state.gateOpen = false;
   state.wave++;
   resetDynamicEntities();
-  const layout = makeLayout(state.wave, state.runSeed || 1);
+  const layout = state.daily ? makeLayout(state.wave + 1, state.daily.seed) : makeLayout(state.wave, state.runSeed || 1);
   loadArena(layout);
   Object.assign(player, { x: 0, z: 13, px: 0, pz: 13, h: 0, vx: 0, vz: 0, dashTimer: 0, pulling: false, angle: Math.PI, blocking: false });
   player.hp = Math.min(player.maxHp, player.hp + 25);
@@ -732,6 +740,7 @@ export function damagePlayer(dmg, skipParry = false, source = null, unblockable 
   }
   if (player.hiveT > 0) mult *= player.hiveStrong ? 0.4 : 0.6; // Wabenschutz
   player.hp = Math.max(0, player.hp - dmg * mult);
+  noteHurt(dmg * mult, source);
   state.shakeIntensity = Math.max(state.shakeIntensity, 0.35);
   sfx.hurt();
   spawnFct(`-${Math.round(dmg * mult)}`, player.x, 2.5, player.z, '#f87171', 15);
@@ -779,6 +788,7 @@ export function doLmbAttack(heavy = false) {
   const pureArm = mark === 'none' ? 0.85 : 1;
   let paid = spend((heavy ? 22 : 9 * player.mods.lightCost) * thrift * st.cost * move.cost * pureArm, reachX, reachZ);
   if (!paid && heavy) { heavy = false; paid = spend(9 * player.mods.lightCost * thrift * st.cost * move.cost * pureArm, reachX, reachZ); }
+  noteAttack(player.stance);
   player.combo = !heavy && player.comboTimer > 0 ? (player.combo % 3) + 1 : 1;
   player.comboTimer = 1.1;
   player.swingId++;
@@ -877,12 +887,15 @@ export function doLmbAttack(heavy = false) {
       const dmgKind = pure ? 'normal' : (elem === 'frost' || frostPath) ? 'frost' : elem;
       const kb = move.kb * (elem === 'water' || (!arm && player.runMarks.arms === 'riss') ? 6.5 : pure ? 4.5 : 3.0) * player.mods.kbMult * (currentEval.form && currentEval.raw.archetype === 'matter' ? 1.35 : 1);
       if (en.dome && heavy && ++en.domeHits >= 3) breakDome(en);
+      // Offen vom Arm, Bein oder Betäubung? Vor resolveHit prüfen, das selbst betäuben kann
+      const combo = heavy ? takeCombo(en) : 1;
       const res = resolveHit(en, heavy);
       // Drall durchbohrt Schilde
       if (mark === 'spiral' && res.blocked) Object.assign(res, { blocked: false, mult: 1, label: 'DURCHBOHRT!' });
       if ((player.h || 0) - (en.h || 0) > 0.8 && !res.blocked) { res.mult *= 1.35; res.label = res.label || 'VON OBEN!'; }
       if (!res.blocked) note(heavy ? 'heavy' : 'light');
       if (res.label === 'KONTER!' || res.label === 'FLANKE!') note('opening');
+      if (combo > 1 && !res.blocked) { res.mult *= combo; res.label = 'KOMBO!'; state.shakeIntensity = Math.max(state.shakeIntensity, 0.7); }
       // Beim Einschlag fliegen Getroffene vom Aufschlagpunkt weg
       const away = move.shape === 'circle' ? Math.atan2(en.x - (ox + dirX * baseRange), en.z - (oz + dirZ * baseRange)) : aim;
       damageEnemy(en, baseDmg * densDmg * res.mult, dmgKind, res.blocked ? 0 : Math.sin(away) * kb, res.blocked ? 0 : Math.cos(away) * kb, res.mult > 1, res.label);
@@ -1228,7 +1241,7 @@ function symApi() {
 function routeApi() {
   return {
     burst: (...args) => spawnBurst(...args),
-    damage: (en, dmg, kind, kx, kz, label) => damageEnemy(en, dmg, kind, kx, kz, !!label, label),
+    damage: (en, dmg, kind, kx, kz, label) => { openUp(en); damageEnemy(en, dmg, kind, kx, kz, !!label, label); },
     stun: (en, t) => { if (state.enemies.includes(en) && en.ai) stun(en, t); },
     shockPuddle: pd => triggerPuddleInteraction(pd, 'electric'),
     element: (en, dmg) => elementStatus(en, dmg, true, false),
@@ -1266,6 +1279,7 @@ export function doDash() {
   player.model.bootMat.opacity = 0.95;
   player.legT = 0.55;
   legRoute(type, mx, mz, routeApi());
+  if (legsMark()) discover('legs', legsMark(), ROUTES[type].leg[0]);
   spawnBurst(player.x, 0.2, player.z, currentEval.colorHex, 9, 4, 0.3, 1.0);
 }
 
@@ -1284,6 +1298,7 @@ export function doArm(side = 'rightArm') {
   player.aimLock = 0.45;
   player.swingAnim = 'slash'; player.swingMax = player.swing = 0.42; player.swingDir = side === 'leftArm' ? -1 : 1; player.swingHeavy = false; player.swingId++;
   armRoute(type, routeApi(), strong);
+  if (side === 'leftArm' && type.startsWith('h_')) discover('arm', type.split('_')[1], ROUTES[type].arm[0]);
 }
 
 export function setStance(s) {
@@ -1306,6 +1321,7 @@ const aimVec3 = new THREE.Vector3();
 
 export function updateCombatStep(dt) {
   const { player, currentEval, keys, joyMove, joyAim } = state;
+  if (state.daily) state.daily.time += dt;
 
   // Verbrauchte Partikel kommen nur zurück, wenn du sie auf dem Feld holst
   const cap = poolCap();
@@ -1462,6 +1478,7 @@ export function updateCombatStep(dt) {
   updateWege(dt, wegeApi());
   updateSenses(dt, routeApi());
   updateInnate(dt);
+  updateCombo(dt);
 
   // Constructs & Faden-Spannung
   state.tetherLines.forEach(l => { scene.remove(l); l.geometry.dispose(); });
@@ -1581,7 +1598,7 @@ export function updateCombatStep(dt) {
       if (hitEn || p.life <= 0) { dynamicGroup.remove(p.mesh); state.projectiles.splice(i, 1); }
     } else {
       if (Math.hypot(player.x - p.x, player.z - p.z) < player.r + 0.4 && Math.abs(p.y - 1.05 - (player.h || 0)) < 1.3) {
-        const result = damagePlayer(p.dmg, false, { x: p.x - p.vx, z: p.z - p.vz }, false);
+        const result = damagePlayer(p.dmg, false, { x: p.x - p.vx, z: p.z - p.vz, shot: p.kind }, false);
         if (result === 'parry') { p.fromPlayer = true; p.vx *= -1.4; p.vz *= -1.4; p.dmg *= 3; p.life = 1.2; p.kind = 'normal'; }
         else if (result !== 'dodge') { dynamicGroup.remove(p.mesh); state.projectiles.splice(i, 1); }
       }

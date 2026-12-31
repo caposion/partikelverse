@@ -1,4 +1,6 @@
 // Angeborene Male an Brust (Reaktion auf Treffer) und Kopf (Wahrnehmung), ab gen 3
+import { discover } from '../data/book.js';
+import { chestInfo } from '../data/chestMoves.js';
 import { state } from '../state.js';
 import { dynamicGroup } from '../world/arena3d.js';
 import { flat } from '../world/comicStyle.js';
@@ -6,6 +8,9 @@ import { addEffect } from './effects.js';
 import { liveZones } from './marks.js';
 import { marker } from './markers.js';
 import { spawnFct, sfx } from '../ui/hud.js';
+import { chestMove } from '../data/chestMoves.js';
+import { runChest } from './chestMore.js';
+import { legHelpers } from './routing.js';
 
 const THREE = window.THREE;
 const KIND = { fire: 'fire', electric: 'electric', water: 'water', frost: 'frost', bio: 'bio', mind: 'mind' };
@@ -39,13 +44,23 @@ export function chestReaction(api) {
   const mark = innateMark('torso');
   if (!mark || cooldown > 0) return;
   cooldown = 5;
+  const elem = state.currentEval.t1.elem;
+  sfx.crack();
+  discover('chest', mark, chestInfo(mark, elem)?.[0] || mark);
+  // Eigene Antwort je Element; ohne Eintrag gilt die ursprüngliche
+  const move = chestMove(mark, elem);
+  if (move) {
+    const p = state.player;
+    spawnFct(`${move[0]}!`, p.x, 3.1, p.z, '#e2e8f0', 13);
+    runChest(mark === 'waben' ? 'wabe' : mark, elem, api, legHelpers);
+    return;
+  }
   const p = state.player, color = state.currentEval.colorHex, kind = KIND[state.currentEval.t1.elem] || 'normal';
   const hit = (en, dmg, label) => {
     api.damage(en, dmg, kind, 0, 0, true, label);
     if (state.enemies.includes(en)) api.element?.(en, dmg);
   };
   const near = r => state.enemies.filter(en => dist(en, p) < r);
-  sfx.crack();
   if (mark === 'riss') {
     const fx = Math.sin(p.angle), fz = Math.cos(p.angle);
     line(p, { x: p.x + fx * 6, z: p.z + fz * 6 }, color);

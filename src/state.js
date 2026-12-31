@@ -12,6 +12,7 @@ export const state = {
   wave: 1,
   runSeed: 1,
   gateOpen: false,
+  daily: null, // Tagesarena: Datum, Startzahl und Zeit
   story: null, // Gebiete und Fortschritt im Story-Modus
 
   hitstopTimer: 0,

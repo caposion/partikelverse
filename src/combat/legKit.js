@@ -50,7 +50,7 @@ export function legKit(mx, mz, api, h) {
         if (opt.stun) api.stun(en, opt.stun);
         if (opt.chill) en.chillT = Math.max(en.chillT || 0, opt.chill);
         const push = opt.push || 0;
-        h.hit(api, en, dmg * power, nx * push, nz * push, label);
+        h.hit(api, en, dmg * k.power, nx * push, nz * push, label);
       });
     },
     // Fläche, die eine Weile liegen bleibt
