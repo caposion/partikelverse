@@ -26,6 +26,7 @@ export function takeCombo(en) {
   en.openFor = 0; en.comboCd = PAUSE;
   noteCombo();
   countCombo();
+  if (state.intro) state.intro.combos++;
   return COMBO_MULT;
 }
 

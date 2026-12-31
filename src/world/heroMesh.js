@@ -4,6 +4,7 @@ import { toon, flat, ball, lathe, roundBox, outline, fx } from './comicStyle.js'
 import { decodeBody, zones, shapeBody } from './humanModel.js';
 import { measureHead, buildHair, buildBrows, buildBeard, buildEyes, buildStripes } from './hair.js';
 import { comic, hatchShader, PATTERN_GLSL, PATTERN_IDS } from './heroStyle.js';
+import { makeWear } from './wear.js';
 import { restPose, targetPose, stepPose } from './animator.js';
 import { state } from '../state.js';
 import { generateSkin } from '../data/skinGenerator.js';
@@ -61,6 +62,11 @@ function bodyMaterial(a) {
     if (u.uPattern.value > 99) s.fragmentShader = s.fragmentShader.replace('#include <emissivemap_fragment>',
       '#include <emissivemap_fragment>\n if (distance(diffuseColor.rgb, uSecond) < 0.02) totalEmissiveRadiance += uSecond * 0.85;');
     hatchShader(s);
+    // Im Gesicht keine Schraffur und nur ein schmaler Tuscherand
+    s.fragmentShader = s.fragmentShader
+      .replace('if (lit < 0.34)', 'float face = step(1.505, vBind.y);\n  if (lit < 0.34 && face < 0.5)')
+      .replace('if (lit < -0.08)', 'if (lit < -0.08 && face < 0.5)')
+      .replace('< 0.22) gl_FragColor', '< 0.22 - 0.14 * face) gl_FragColor');
   };
   if (u.uPattern.value > 99) m.customProgramCacheKey = () => 'glow';
   return m;
@@ -69,7 +75,8 @@ function bodyMaterial(a) {
 function outlineMaterial() {
   const m = new THREE.MeshBasicMaterial({ color: 0x0d0a0c, side: THREE.BackSide, skinning: true });
   m.onBeforeCompile = s => {
-    s.vertexShader = s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n transformed += normal * 0.014;');
+    // Am Kopf nur eine feine Linie, sonst wirkt die Nase dick
+    s.vertexShader = 'attribute vec3 bindPos;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n transformed += normal * mix(0.014, 0.0025, smoothstep(1.50, 1.545, bindPos.y));');
   };
   return m;
 }
@@ -206,8 +213,15 @@ export function buildHeroMesh(evalDef) {
   strands(eyes.dark, new THREE.Color(0x14101a));
 
   // --- Ausrüstung (Maße der alten Figur, auf den neuen Körper umgerechnet) ---
-  const leather = comic(toon({ color: look.leather })), cloth = comic(toon({ color: look.accent }));
-  const metal = comic(toon({ color: a.outfit === 'armor' ? look.accent : 0x8a909b }));
+  // Zubehör nimmt die Farbe der Kleidung an, mit nur einem Hauch der Akzentfarbe
+  const tint = (from, to, f, dim = 1) => new THREE.Color(from).lerp(new THREE.Color(to), f).multiplyScalar(dim).getHex();
+  const fabric = tint(a.topColor, look.accent, 0.3), hide = tint(look.leather, a.topColor, 0.2), steel = 0x6f7178;
+  const leather = comic(toon({ color: hide })), cloth = comic(toon({ color: fabric }));
+  const metal = comic(toon({ color: a.outfit === 'armor' ? tint(steel, look.accent, 0.25) : steel }));
+  const wear = makeWear({ body, shaped: geo.attributes.position.array, zones: z, skeleton, figure });
+  const torsoOnly = v => (v.arm < 0.5 && v.leg < 0.5 ? 1 : -1);
+  const armOnly = v => (v.arm >= 0.5 ? 1 : -1);
+  const ARM = 0.52; // Länge eines Arms in Metern
   const part = (parent, geometry, mat, x = 0, y = 0, z0 = 0, t = 0.035) => {
     const m = new THREE.Mesh(geometry, mat);
     m.position.set(x, y, z0); m.castShadow = true;
@@ -223,36 +237,54 @@ export function buildHeroMesh(evalDef) {
   addHeadGear();
 
   function addHeadGear() {
-    const dark = toon({ color: 0x22202a }), glow = flat(look.effects.c1, 0.85);
-    if (a.head === 'headband') part(gear, new THREE.TorusGeometry(0.228, 0.028, 10, 36), cloth, 0, 0.13, 0, 0).rotation.x = Math.PI / 2;
+    const dark = toon({ color: 0x22202a }), glow = flat(tint(look.effects.c1, 0x808080, 0.35), 0.9);
+    const onHead = v => (v.y > 1.5 && v.arm < 0.3 ? 1 : -1);
+    if (a.head === 'headband') wear(v => Math.min(onHead(v), 0.021 - Math.abs(v.y - (1.69 + v.z * 0.12))), 0.025, tint(fabric, look.accent, 0.35), false);
     if (a.head === 'goggles') [-1, 1].forEach(s => {
       const ringMesh = part(gear, new THREE.TorusGeometry(0.062, 0.022, 10, 24), dark, s * 0.08, 0.13, 0.23, 0);
       part(ringMesh, ball(0.055, 1, 1, 0.3), glow, 0, 0, 0, 0);
     });
-    if (a.head === 'visor') part(gear, new THREE.CylinderGeometry(0.245, 0.245, 0.07, 32, 1, true, -1.05, 2.1), glow, 0, -0.03, 0.005, 0);
-    if (a.head === 'mask') part(gear, ball(0.16, 1.12, 0.65, 0.9), cloth, 0, -0.13, 0.1, 0.015);
+    if (a.head === 'visor') {
+      // Schmale Sportbrille: zwei getönte Gläser im dunklen Rahmen, Bügel bis zum Ohr
+      const lens = (v, w, h) => (1 - Math.hypot((Math.abs(v.x) - 0.037) / w, (v.y - 1.633) / h)) * h;
+      const front = v => Math.min(onHead(v), v.z - 0.03);
+      wear(v => Math.min(front(v), Math.max(lens(v, 0.042, 0.024), Math.min(0.02 - Math.abs(v.x), 0.006 - Math.abs(v.y - 1.64)))), 0.015, 0x22202a, false);
+      wear(v => Math.min(front(v), lens(v, 0.031, 0.015)), 0.018, tint(look.effects.c1, 0x9fb8cc, 0.45), false);
+      wear(v => Math.min(onHead(v), 0.007 - Math.abs(v.y - 1.64), Math.abs(v.x) - 0.055, v.z + 0.02), 0.014, 0x22202a, false);
+    }
+    if (a.head === 'mask') wear(v => Math.min(onHead(v), 1.607 - v.y, v.y - 1.522, v.z + 0.005), 0.012, fabric);
     if (a.head === 'headphones') {
       part(gear, new THREE.TorusGeometry(0.255, 0.028, 10, 32, Math.PI), dark, 0, 0.03, -0.02, 0);
-      [-1, 1].forEach(s => part(gear, ball(0.09, 0.6, 1.1, 1), cloth, s * 0.25, -0.01, -0.01, 0.022));
+      [-1, 1].forEach(s => part(gear, ball(0.09, 0.6, 1.1, 1), leather, s * 0.25, -0.01, -0.01, 0.022));
     }
     if (a.head === 'hood') {
-      const shell = new THREE.SphereGeometry(0.3, 28, 20, Math.PI * 0.82, Math.PI * 1.36, 0, Math.PI * 0.72);
-      part(gear, shell, comic(toon({ color: look.accent, side: THREE.DoubleSide })), 0, 0.02, -0.02, 0);
+      // Kapuze: fällt weit um den Kopf und auf die Schultern, das Gesicht bleibt frei
+      const k = n => Math.min(1, Math.max(0, n));
+      wear(v => Math.min(v.y - (1.445 - Math.max(0, -v.z) * 0.5), v.arm < 0.4 ? 1 : -1, Math.max(0.03 - v.z, v.y - 1.69, Math.abs(v.x) - 0.072)),
+        v => 0.032 + 0.05 * k(-v.z / 0.11) * k((v.y - 1.52) / 0.12) + 0.014 * k((v.y - 1.68) / 0.07), tint(fabric, 0x000000, 0.15), false);
     }
   }
 
-  function addCape(width, length, zPos) {
-    const sheet = new THREE.PlaneGeometry(width, length, 8, 16);
-    sheet.rotateX(-Math.PI / 2); sheet.translate(0, 0, -length / 2);
-    const m = part(torso, sheet, comic(toon({ color: look.accent, side: THREE.DoubleSide })), 0, 1.84, zPos, 0);
-    m.onBeforeRender = () => {
-      const p = sheet.attributes.position, t = performance.now() * 0.006;
+  // Umhang: oben schmal an den Schultern, legt sich um den Rücken, unten ausgefranst
+  function addCape(top, bottom, length) {
+    const sheet = new THREE.PlaneGeometry(1, 1, 12, 16), p = sheet.attributes.position;
+    const col = [], row = [];
+    for (let i = 0; i < p.count; i++) { col.push(p.getX(i) * 2); row.push(0.5 - p.getY(i)); }
+    const place = t => {
       for (let i = 0; i < p.count; i++) {
-        const d = -p.getZ(i);
-        p.setY(i, Math.sin(t - d * 5 + p.getX(i) * 4) * 0.09 * d - d * d * 0.55);
+        const u = col[i], d = row[i], half = (top + (bottom - top) * d) / 2;
+        const fray = d > 0.99 ? Math.abs(Math.sin(u * 11)) * 0.09 : 0;
+        const wave = Math.sin(t - d * 5 + u * 3) * 0.045 * d;
+        p.setXYZ(i, u * half, -d * (length - fray), u * u * 0.11 * (1 - d * 0.5) - d * 0.13 + wave + Math.sin(u * 8) * 0.028 * d);
       }
       p.needsUpdate = true;
+      sheet.computeVertexNormals();
     };
+    place(0);
+    const m = part(torso, sheet, toon({ color: tint(fabric, 0x000000, 0.2), side: THREE.DoubleSide }), 0, 1.8, -0.26, 0);
+    m.onBeforeRender = () => place(performance.now() * 0.004);
+    // Schulterkragen verbindet den Stoff mit dem Körper
+    wear(v => Math.min(v.y - (1.41 + Math.max(0, v.z) * 1.1), 1.52 - v.y, v.arm < 0.6 ? 1 : -1), 0.026, tint(fabric, 0x000000, 0.2));
   }
 
   function addOutfit() {
@@ -262,61 +294,79 @@ export function buildHeroMesh(evalDef) {
     part(belly, roundBox(0.12, 0.1, 0.05, 0.02), toon({ color: 0xc4c2bd }), 0, 1.04, 0.22, 0.012);
     [-1, 1].forEach(s => part(belly, roundBox(0.12, 0.16, 0.09, 0.03), leather, s * 0.2, 0.98, 0.1, 0.018));
 
+    if (has('krone')) {
+      // Splitterkrone: schwebt über dem Kopf, reine Optik
+      const crown = new THREE.Group(); crown.position.set(0, 0.4, 0); gear.add(crown);
+      const gold = flat(0xfde047), shard = new THREE.OctahedronGeometry(0.05);
+      for (let i = 0; i < 7; i++) {
+        const a7 = i / 7 * Math.PI * 2;
+        const m = part(crown, shard, gold, Math.cos(a7) * 0.2, i % 2 ? 0.035 : 0, Math.sin(a7) * 0.2, 0.008);
+        m.scale.set(0.7, i % 2 ? 2 : 1.4, 0.7);
+        if (!i) m.onBeforeRender = () => { crown.rotation.y = performance.now() * 0.0009; crown.position.y = 0.4 + Math.sin(performance.now() * 0.003) * 0.02; };
+      }
+    }
+    // Offene Jacke mit Ärmeln, aus dem Körper geschnitten
+    const jacket = (color, lift, low = 1.04) => {
+      wear(v => Math.min(torsoOnly(v), v.y - low, 1.49 - v.y, Math.max(Math.abs(v.x) - 0.04, -v.z)), lift, color);
+      wear(v => Math.min(armOnly(v), (0.93 - v.t) * ARM), lift, color);
+    };
     if (a.outfit === 'coat') {
-      const tail = new THREE.CylinderGeometry(0.29, 0.46, 0.85, 32, 1, true, Math.PI * 0.3, Math.PI * 1.4);
+      jacket(a.topColor, 0.014);
+      const tail = new THREE.CylinderGeometry(0.245, 0.36, 0.78, 32, 1, true, Math.PI * 0.3, Math.PI * 1.4);
       part(belly, tail, comic(toon({ color: a.topColor, side: THREE.DoubleSide })), 0, 0.68, 0, 0);
     }
-    if (a.outfit === 'parka') part(torso, new THREE.TorusGeometry(0.19, 0.09, 14, 28), cloth, 0, 1.87, -0.02).rotation.x = Math.PI / 2;
+    if (a.outfit === 'jacket') jacket(hide, 0.017);
+    if (a.outfit === 'parka') {
+      jacket(fabric, 0.022, 0.99);
+      wear(v => Math.min(v.arm < 0.4 ? 1 : -1, v.y - 1.455, 1.535 - v.y), 0.045, tint(fabric, 0xd8cbb0, 0.55));
+    }
     if (a.outfit === 'armor') {
-      part(torso, ball(0.27, 1.15, 0.95, 0.45), metal, 0, 1.6, 0.13);
-      part(torso, ball(0.07, 1, 1, 0.5), flat(look.effects.c1), 0, 1.63, 0.27, 0.012);
+      wear(v => Math.min(torsoOnly(v), v.y - 1.2, 1.45 - v.y, v.z + 0.02), 0.022, tint(steel, look.accent, 0.25));
+      wear(v => Math.min(torsoOnly(v), v.y - 1.09, 1.175 - v.y), 0.018, steel);
+      wear(v => Math.min(torsoOnly(v), 0.02 - Math.abs(v.x), v.y - 1.25, 1.41 - v.y, v.z), 0.027, tint(look.effects.c1, 0x202028, 0.35), false);
     }
-    if (a.outfit === 'suit') [-1, 1].forEach(s => part(torso, roundBox(0.035, 0.45, 0.03, 0.012), flat(look.accent), s * 0.12, 1.46, 0.21, 0).rotation.z = s * -0.2);
-    if (a.outfit === 'jacket') {
-      // Offene Jacke: Schalen um Brust und Bauch, vorne frei
-      const shell = comic(toon({ color: look.leather, side: THREE.DoubleSide }));
-      part(torso, new THREE.CylinderGeometry(0.33, 0.27, 0.56, 28, 1, true, 0.55, Math.PI * 2 - 1.1), shell, 0, 1.55, 0, 0).scale.z = 0.82;
-      part(torso, new THREE.TorusGeometry(0.17, 0.05, 10, 24, Math.PI * 1.5), shell, 0, 1.85, -0.01, 0.014).rotation.set(Math.PI / 2, 0, Math.PI * 0.75);
-    }
+    if (a.outfit === 'suit') wear(v => Math.min(torsoOnly(v), 0.011 - Math.abs(Math.abs(v.x) - 0.075), v.y - 1.08, 1.45 - v.y), 0.006, tint(look.accent, 0x808080, 0.3), false);
     if (a.outfit === 'harness') {
-      [0.23, -0.23].forEach(z0 => [-1, 1].forEach(s => part(torso, roundBox(0.075, 0.68, 0.035, 0.012), leather, 0, 1.56, z0, 0.012).rotation.z = s * 0.62));
-      part(torso, ball(0.075, 1, 1, 0.5), metal, 0, 1.56, 0.265, 0.014);
+      // Gurte über Brust und Rücken
+      wear(v => Math.min(torsoOnly(v), 0.022 - Math.abs(Math.abs(v.x) - (v.y - 1.08) * 0.42) * 0.9, v.y - 1.06, 1.49 - v.y), 0.012, hide);
+      wear(v => Math.min(torsoOnly(v), 0.018 - Math.abs(v.y - 1.17)), 0.015, hide);
     }
     if (has('bandolier')) {
-      const strap = part(torso, new THREE.TorusGeometry(0.29, 0.03, 8, 36), leather, 0, 1.55, 0, 0);
-      strap.rotation.set(Math.PI / 2 - 0.05, 0.75, 0); strap.scale.y = 0.86;
-      [-0.12, 0.02, 0.15].forEach(x => part(torso, roundBox(0.085, 0.1, 0.06, 0.018), cloth, x, 1.55 + x * 0.95, 0.245, 0.012));
+      wear(v => Math.min(torsoOnly(v), 0.026 - Math.abs(v.y - 1.27 - v.x * 1.25) * 0.62, 1.49 - v.y, v.y - 1.0), 0.019, hide);
+      wear(v => Math.min(torsoOnly(v), 0.028 - Math.abs(v.y - 1.27 - v.x * 1.25) * 0.62, 0.028 - Math.abs(Math.abs(v.x) - 0.06), v.z), 0.033, fabric);
     }
     if (has('backpack')) {
-      part(torso, roundBox(0.4, 0.44, 0.2, 0.07), leather, 0, 1.52, -0.34, 0.022);
-      part(torso, roundBox(0.42, 0.13, 0.22, 0.05), cloth, 0, 1.73, -0.34, 0.016);
+      part(torso, roundBox(0.34, 0.38, 0.14, 0.07), leather, 0, 1.52, -0.29, 0.018);
+      part(torso, roundBox(0.36, 0.1, 0.16, 0.05), cloth, 0, 1.7, -0.29, 0.014);
+      wear(v => Math.min(torsoOnly(v), 0.018 - Math.abs(Math.abs(v.x) - 0.105), v.y - 1.2, 1.5 - v.y), 0.021, hide);
     }
-    if (has('bracers')) ['Left', 'Right'].forEach(side => {
-      const from = skel.pos(side + 'ForeArm'), to = skel.pos(side + 'Hand');
-      const d = new THREE.Vector3(to[0] - from[0], to[1] - from[1], to[2] - from[2]);
-      const arm = onBone(side + 'ForeArm', [0, 0, 0]);
-      const m = part(arm, new THREE.CylinderGeometry(0.038 * a.arms, 0.052 * a.arms, d.length() * 0.55, 16), metal,
-        from[0] + d.x * 0.6, from[1] + d.y * 0.6, from[2] + d.z * 0.6, 0.008);
-      m.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), d.normalize());
-    });
-    if (has('knees')) ['Left', 'Right'].forEach(side => {
-      const k = skel.pos(side + 'Leg'), leg = onBone(side + 'Leg', [0, 0, 0]);
-      part(leg, ball(0.062 * a.legs, 0.95, 1.2, 0.55), metal, k[0], k[1] - 0.01, k[2] + 0.062 * a.legs, 0.01);
-    });
+    if (has('bracers')) {
+      const band = (v, from, to) => Math.min(armOnly(v), (v.t - from) * ARM, (to - v.t) * ARM);
+      wear(v => band(v, 0.6, 0.9), 0.012, hide);
+      wear(v => Math.max(band(v, 0.63, 0.69), band(v, 0.8, 0.86)), 0.018, steel);
+    }
+    if (has('knees')) {
+      const knee = skel.pos('LeftLeg');
+      const pad = (v, half) => Math.min(v.leg >= 0.5 ? 1 : -1, half - Math.abs(v.y - knee[1]), v.z - knee[2] - 0.004);
+      wear(v => pad(v, 0.085), 0.015, hide);
+      wear(v => pad(v, 0.05), 0.026, steel);
+    }
     if (has('scarf')) {
-      part(torso, new THREE.TorusGeometry(0.14, 0.065, 12, 24), cloth, 0, 1.89, 0, 0).rotation.x = Math.PI / 2;
-      addCape(0.15, 0.95, -0.2);
+      wear(v => Math.min(v.arm < 0.4 ? 1 : -1, v.y - (1.385 + Math.abs(v.x) * 0.9 + Math.max(0, -v.z) * 0.9), 1.54 - v.y), 0.03, tint(a.topColor, look.accent, 0.55));
+      wear(v => Math.min(v.arm < 0.4 ? 1 : -1, v.y - 1.485, 1.532 - v.y), 0.044, tint(a.topColor, look.accent, 0.45));
     }
-    if (has('cape')) addCape(0.7, 1.35, -0.27);
-    if (has('pauldrons')) [-1, 1].forEach(s => {
-      part(torso, ball(0.17, 1.1, 0.75, 1.15), metal, s * 0.4, 1.83, -0.04).rotation.z = s * -0.35;
-    });
+    if (has('cape')) addCape(0.6, 0.98, 1.2);
+    if (has('pauldrons')) {
+      const cap = (v, to) => Math.min(Math.abs(v.x) - 0.13, v.y - 1.33, (to - v.t) * ARM);
+      wear(v => cap(v, 0.26), 0.022, hide);
+      wear(v => cap(v, 0.15), 0.036, a.outfit === 'armor' ? tint(steel, look.accent, 0.25) : steel);
+    }
     if (has('tank')) [-1, 1].forEach(s => {
-      part(torso, lathe([[0, -0.3], [0.11, -0.25], [0.11, 0.2], [0.05, 0.28], [0, 0.3]]), metal, s * 0.13, 1.5, -0.33);
-      part(torso, ball(0.05), flat(look.effects.c1), s * 0.13, 1.83, -0.33, 0);
+      part(torso, lathe([[0, -0.24], [0.08, -0.2], [0.08, 0.17], [0.038, 0.23], [0, 0.24]]), metal, s * 0.095, 1.5, -0.28);
+      part(torso, ball(0.032), flat(tint(look.effects.c1, 0x808080, 0.35)), s * 0.095, 1.76, -0.28, 0);
     });
-    if (has('gears')) [[-0.22, 1.66, 0.34], [0.2, 1.4, 0.2]].forEach(([x, y, size]) => {
-      const wheel = fx('gear', look.accent, size); wheel.position.set(x, y, -0.3); torso.add(wheel);
+    if (has('gears')) [[-0.16, 1.62, 0.22], [0.14, 1.42, 0.14]].forEach(([x, y, size]) => {
+      const wheel = fx('gear', 0x9a7b45, size); wheel.position.set(x, y, -0.27); torso.add(wheel);
     });
   }
 

@@ -1,3 +1,5 @@
+import { startIntro, skipIntro, updateIntro, initIntroUi } from './ui/intro.js';
+import { introSeen } from './data/introState.js';
 import { initNav, openPause } from './ui/nav.js';
 import { openBook } from './ui/bookSheet.js';
 import { makeDaily, dailyLabel, bestToday, clock } from './world/daily.js';
@@ -69,6 +71,9 @@ function selectChar(id) {
 const ownChar = () => !!getCharById(state.selectedCharId).custom;
 
 function returnToMenu(screen = 'menuChar') {
+  state.intro = null;
+  document.body.classList.remove('intro');
+  if (state.gameMode === 'intro') state.gameMode = 'run';
   hideStory();
   showMenu(screen);
   modeLabel();
@@ -102,6 +107,7 @@ function startGame() {
   loadArena(state.daily ? makeLayout(2, state.daily.seed) : null);
   state.runSeed = Math.floor(Math.random() * 1e9);
   document.getElementById('dailyTimer').classList.toggle('hidden', !state.daily);
+  if (state.gameMode !== 'intro') { state.intro = null; document.body.classList.remove('intro'); }
 
   const story = state.gameMode === 'story', saved = story ? loadSave(state.selectedCharId) : null;
   const ch = getCharById(state.selectedCharId);
@@ -168,6 +174,7 @@ function startGame() {
   resetReport();
   if (story) enterStory(saved);
   else spawnWave(1);
+  if (state.intro) { updateHud(); return; }
   showStageBanner(player.stage, `STUFE ${player.stage}: ${STAGE_NAMES[player.stage].toUpperCase()}`);
   const leg = ROUTES[legsType()].leg, side = isForged() ? 'leftArm' : 'rightArm', arm = ROUTES[armType(side)]?.arm;
   const weapon = isForged() ? `${ev.lmbName} (ab Stufe 2) · ` : '';
@@ -283,10 +290,22 @@ function addMenuButtons() {
   document.getElementById('btnHowTo').parentElement.prepend(book);
   book.onclick = () => { sfx.init(); sfx.ui(); openBook(); };
 
+  const replay = document.createElement('button');
+  replay.id = 'btnIntroReplay'; replay.className = 'menu-small text-sky-300'; replay.textContent = '▶ Intro ansehen';
+  document.getElementById('btnCloseHelp').before(replay);
+  replay.onclick = () => { sfx.init(); sfx.ui(); startIntro(introHooks); };
+
   const timer = document.createElement('div');
   timer.id = 'dailyTimer'; timer.className = 'hidden';
   (document.getElementById('hudTop') || document.getElementById('hud')).appendChild(timer);
 }
+
+const introHooks = {
+  start: startGame,
+  menu: () => returnToMenu('menuTitle'),
+  skip: () => returnToMenu('menuMode'),
+  create: () => { chooseMode('story'); openEditor(null); }
+};
 
 function wireUiButtons() {
   document.getElementById('charGrid').addEventListener('click', refreshStoryInfo);
@@ -297,8 +316,9 @@ function wireUiButtons() {
   document.getElementById('btnStart').onclick = startGame;
   document.getElementById('btnRetry').onclick = startGame;
   document.getElementById('btnMenuToggle').onclick = openPause;
-  initNav({ book: openBook, chars: () => returnToMenu('menuChar'), title: () => returnToMenu('menuTitle') });
+  initNav({ skip: skipIntro, book: openBook, chars: () => returnToMenu('menuChar'), title: () => returnToMenu('menuTitle') });
   addMenuButtons();
+  initIntroUi();
   initBodyButton();
   document.getElementById('btnBackMenu').onclick = () => returnToMenu('menuChar');
 
@@ -314,7 +334,14 @@ function wireUiButtons() {
   document.getElementById('btnModeTrain').onclick = () => chooseMode('train');
   document.getElementById('btnModeStory').onclick = () => chooseMode('story');
   const go = (id, screen) => { document.getElementById(id).onclick = () => { sfx.init(); sfx.ui(); showMenu(screen); }; };
-  go('btnPlay', 'menuMode'); go('btnHowTo', 'menuHelp'); go('btnCloseHelp', 'menuTitle');
+  go('btnPlay', 'menuMode'); 
+  // Wer neu ist, steht beim ersten „Spielen“ sofort im Kampf
+  document.getElementById('btnPlay').onclick = () => {
+    sfx.init(); sfx.ui();
+    if (!introSeen() && !getAllChars().some(c => c.custom)) startIntro(introHooks);
+    else showMenu('menuMode');
+  };
+  go('btnHowTo', 'menuHelp'); go('btnCloseHelp', 'menuTitle');
   go('btnBackTitle', 'menuTitle'); go('btnBackMode', 'menuMode');
 
   // Training toolbar
@@ -400,6 +427,7 @@ function tick(now) {
 
   if (state.gameState === 'playing') {
     updateCombatStep(rawDt);
+    updateIntro(rawDt);
     updateHud();
     if (state.daily) document.getElementById('dailyTimer').textContent = `⏱ ${clock(state.daily.time)}`;
   }

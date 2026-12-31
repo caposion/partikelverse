@@ -356,6 +356,7 @@ function rewardStance(en) {
 }
 
 export function spawnWave(w) {
+  if (state.intro) return; // das Intro stellt seine Gegner selbst auf
   if (state.daily) {
     dailyWave(w, state.daily.seed).forEach(([type, x, z, hp, small]) => createEnemy(type, x, z, false, hp, small));
     return;
@@ -741,6 +742,8 @@ export function damagePlayer(dmg, skipParry = false, source = null, unblockable 
   if (player.hiveT > 0) mult *= player.hiveStrong ? 0.4 : 0.6; // Wabenschutz
   player.hp = Math.max(0, player.hp - dmg * mult);
   noteHurt(dmg * mult, source);
+  // Im Intro kann man nicht sterben
+  if (state.intro) { state.intro.hits++; player.hp = Math.max(player.hp, player.maxHp * 0.5); }
   state.shakeIntensity = Math.max(state.shakeIntensity, 0.35);
   sfx.hurt();
   spawnFct(`-${Math.round(dmg * mult)}`, player.x, 2.5, player.z, '#f87171', 15);
@@ -762,6 +765,7 @@ export function doLmbAttack(heavy = false) {
   const { player, currentEval } = state;
   state.player.aimLock = 0.45;
   if (state.gameState !== 'playing' || player.attackCd > 0 || player.stanceLock > 0 || player.stunTimer > 0 || player.blocking) return;
+  if (heavy && state.intro) state.intro.heavy++;
   sfx.init();
   const reachX = player.x + Math.sin(player.angle) * 2.8, reachZ = player.z + Math.cos(player.angle) * 2.8;
   const tier = currentEval.tier;

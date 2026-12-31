@@ -44,7 +44,7 @@ export function unlockedPatterns() {
 }
 
 // Im freien Training zählt nichts: dort kann man alles beliebig umstellen
-const counts = () => state.gameMode !== 'train' && !!state.currentEval;
+const counts = () => state.gameMode !== 'train' && !state.intro && !!state.currentEval;
 
 function reward(before) {
   const fresh = unlockedPatterns().slice().filter(([id]) => !before.includes(id));

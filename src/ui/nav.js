@@ -36,8 +36,10 @@ export function openPause() {
     <p>${note}</p>
     <button id="btnPauseChar" class="sheet-btn">Charakter wählen</button>
     <button id="btnPauseTitle" class="sheet-btn">Hauptmenü</button></div>`;
+  if (state.intro) box.innerHTML = `<div class="sheet-card"><h3>Pause</h3><button id="btnResume" class="sheet-btn blue">Weiterspielen</button><button id="btnPauseSkip" class="sheet-btn">Intro überspringen</button></div>`;
   box.classList.remove('hidden');
   $('btnResume').onclick = closePause;
+  if (state.intro) { $('btnPauseSkip').onclick = () => { box.classList.add('hidden'); actions.skip(); }; return; }
   $('btnPauseBook').onclick = () => actions.book();
   $('btnPauseChar').onclick = () => { box.classList.add('hidden'); actions.chars(); };
   $('btnPauseTitle').onclick = () => { box.classList.add('hidden'); actions.title(); };
@@ -53,6 +55,7 @@ const hide = id => { $(id).classList.add('hidden'); return true; };
 
 // Schließt genau eine Ebene. false = wir sind auf der Titelseite, ab hier darf man die Seite verlassen
 export function goBack() {
+  if (shown('introEnd')) return press('btnIntroCreate');
   if (shown('askSheet')) return hide('askSheet');
   if (shown('bookSheet')) return hide('bookSheet');
   if (shown('bodySheet')) return press('btnBodyClose');

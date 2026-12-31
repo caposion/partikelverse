@@ -425,3 +425,21 @@ h1 { color: #ffb347 !important; -webkit-text-stroke: 5px #0f0b0e; paint-order: s
 .book-grid span.got { border: 1px solid #34d399; color: #fff; background: rgba(52, 211, 153, .12); }
 .book-grid small { color: #94a3b8; }
 .lk-hint { font-size: 11px; color: #94a3b8; padding-top: 4px; }
+
+/* Intro: nur das zeigen, was gerade gelernt wird */
+body.intro #hudLeft, body.intro #trainToolbar, body.intro #btnHudDevice, body.intro #btnHudLayout, body.intro #btnHudBody, body.intro #desktopBottomHud, body.intro #poolBar,
+body.intro #mobStanceBtn, body.intro #mobSymBtn, body.intro #mobArm2Btn, body.intro #mobArmBtn, body.intro #mobBlockBtn, body.intro #mobRecBtn, body.intro #mobRmbBtn { visibility: hidden !important; }
+body.intro[data-intro="0"] #aimJoyBase, body.intro[data-intro="0"] #mobDashBtn, body.intro[data-intro="1"] #mobDashBtn, body.intro[data-intro="2"] #mobDashBtn { visibility: hidden !important; }
+body.intro[data-intro="1"] #aimJoyBase, body.intro[data-intro="2"] #aimJoyBase, body.intro[data-intro="3"] #mobDashBtn { animation: introPulse 1s ease-in-out infinite; }
+@keyframes introPulse { 50% { box-shadow: 0 0 0 10px rgba(253, 224, 71, .45); } }
+#introSkip { display: none; pointer-events: auto; }
+body.intro #introSkip { display: inline-block; }
+#introText { position: absolute; top: 20%; left: 50%; transform: translateX(-50%); width: min(92vw, 460px); text-align: center; pointer-events: none; color: #fff; text-shadow: 0 2px 4px #000, 0 0 12px #000; }
+#introText b { display: block; font-family: Bangers, Inter, sans-serif; font-weight: 400; letter-spacing: .04em; font-size: clamp(24px, 6vmin, 36px); color: #fde047; }
+#introText small { display: block; font-size: 13px; font-weight: 700; }
+#introEnd { position: fixed; inset: 0; z-index: 60; display: flex; align-items: flex-end; justify-content: center; padding: 12px 12px calc(env(safe-area-inset-bottom, 0px) + 16px); }
+#introEnd.hidden { display: none; }
+.intro-card { width: 100%; max-width: 440px; text-align: center; background: rgba(34, 29, 29, .92); border: 2px solid #f59e0b; border-radius: 16px; padding: 14px; color: #fff; }
+.intro-card p { margin: 0 0 4px; font-size: 13px; color: #cbd5e1; }
+.intro-card h2 { margin: 0 0 10px; font-size: 20px; font-weight: 900; line-height: 1.25; }
+.intro-crown b { color: #fde047; }

@@ -1,10 +1,11 @@
 import { loadSave, slotsFor, markCount } from '../progress.js';
+import { crownUnlocked } from '../data/introState.js';
 import { unlockedPatterns } from '../data/book.js';
 import { OUTFITS, ACCESSORIES, PATTERNS, BROWS, SCRATCHES, PAINTS } from '../data/appearance.js';
 import { state } from '../state.js';
 import {
   ARCHETYPES, PATHS, TALENTS, MASTERIES, ZONES, MARK_NAMES,
-  makeDefaultZones, upsertCustomChar, getCharById
+  makeDefaultZones, upsertCustomChar, getCharById, getAllChars
 } from '../data/universeData.js';
 import { evaluateChar } from '../data/dnaEngine.js';
 import { loadPlayerModel } from '../world/characterMesh.js';
@@ -44,6 +45,43 @@ const pending = {
 
 const newSeed = () => 1 + Math.floor(Math.random() * 2147480000);
 
+// Kurze Erschaffung: Archetyp und Weg wählen, den Rest würfelt das Spiel (wirklich alles, auch die Male)
+let quick = false;
+const any = list => list[Math.floor(Math.random() * list.length)];
+const between = id => { const el = document.getElementById(id), a = Number(el.min) || 0, b = Number(el.max) || 100; return a + Math.floor(Math.random() * (b - a + 1)); };
+
+function rollDetails() {
+  draft.t1 = any(TALENTS).id;
+  draft.t2 = any(TALENTS).id;
+  draft.mastery = any(MASTERIES);
+  draft.density = 8 + Math.floor(Math.random() * 88);
+}
+function rollBody() {
+  const marks = [...document.getElementById('edZoneMarkSel').options].map(o => o.value).filter(v => v !== 'none');
+  const zones = makeDefaultZones(), free = Object.keys(zones);
+  for (let n = 0; n < slotsFor(1) && marks.length; n++) {
+    const zone = free.splice(Math.floor(Math.random() * free.length), 1)[0];
+    zones[zone] = { m: any(marks), f: Math.random() < 0.5 };
+  }
+  draft.zones = zones;
+  draft.mass = between('edMass');
+  draft.age = between('edAge');
+}
+
+function renderQuick() {
+  [document.getElementById('edTalent1'), document.getElementById('edDensity')].forEach(el => el.closest?.('.rounded-xl')?.classList.toggle('hidden', quick));
+  let more = document.getElementById('btnEdMore');
+  if (!more && quick) {
+    more = document.createElement('button');
+    more.id = 'btnEdMore'; more.className = 'sheet-btn';
+    document.getElementById('edPathGrid').parentElement.after(more);
+  }
+  if (!more) return;
+  more.textContent = 'Genauer festlegen';
+  more.classList.toggle('hidden', !quick);
+  more.onclick = () => { quick = false; sfx.ui(); renderStep1(); };
+}
+
 function createBlankDraft() {
   return {
     id: 'custom_' + Date.now(),
@@ -75,6 +113,7 @@ export function openEditor(existingChar = null) {
     delete draft.overrideColors; delete draft.lmbName; delete draft.rmbName; delete draft.recName;
   }
 
+  quick = !existingChar && !waiting && !getAllChars().some(c => c.custom);
   focusedZone = 'rightArm';
   state.gameState = 'editor';
   document.getElementById('hud').classList.add('hidden');
@@ -128,6 +167,7 @@ function setEditorStep(step) {
 }
 
 function renderStep1() {
+  renderQuick();
   const ag = document.getElementById('edArchGrid');
   ag.innerHTML = Object.entries(ARCHETYPES).map(([id, a]) => `
     <button data-ea="${id}" class="p-2 rounded-xl border text-left transition ${draft.archetype === id ? 'bg-sky-500/20 border-sky-400 text-white' : 'bg-slate-950 border-slate-700 text-slate-300 hover:border-slate-500'}">
@@ -173,6 +213,14 @@ function renderStep1() {
 }
 
 function renderStep2() {
+  const go = document.getElementById('btnToStep3');
+  go.dataset.text ??= go.textContent;
+  go.textContent = quick ? 'Charakter fertigstellen →' : go.dataset.text;
+  const note = document.getElementById('edSwatch1').parentElement?.nextElementSibling;
+  if (note) {
+    note.dataset.text ??= note.textContent;
+    note.textContent = quick ? 'Wie dein Körper diese Partikel leitet, würfelt jetzt das Spiel.' : note.dataset.text;
+  }
   const ev = evaluateChar(draft);
   particlePts = [];
   // Aha-Moment: erst die gewohnte Farbe, dann flammt die seltene auf
@@ -360,6 +408,7 @@ function renderLook() {
   const chip = (key, v, t, on) => `<button class="lk-chip ${on ? 'on' : ''}" data-look="${key}" data-value="${v}">${t}</button>`;
   const row = ([kind, key, label, x, y]) => {
     if (key === 'pattern') x = [...x, ...unlockedPatterns()];
+    if (key === 'acc' && crownUnlocked()) x = [...x, ['krone', 'Splitterkrone']];
     if (kind === 'slider') return `<label class="lk-slider"><span>${label}</span><input type="range" data-slide="${key}" min="${x}" max="${y}" step="0.01" value="${a[key]}"></label>`;
     let inner;
     if (kind === 'color') inner = x.map(c => `<button class="lk-swatch ${String(a[key]).toLowerCase() === c ? 'on' : ''}" style="background:${c}" data-look="${key}" data-value="${c}" aria-label="${c}"></button>`).join('')
@@ -462,6 +511,20 @@ export function tickEditorParticleCanvas() {
   ctx.globalAlpha = 1;
 }
 
+function finalizeChar() {
+  if (!draft.name.trim()) draft.name = 'Unikat';
+  // Die im Intro verdiente Krone sitzt gleich auf dem ersten eigenen Charakter
+  if (crownUnlocked() && !getAllChars().some(c => c.custom)) {
+    loadPlayerModel(evaluateChar(draft));
+    draft.appearance = { acc: [...(state.player.model.appearance?.acc || []), 'krone'] };
+  }
+  saveDraftToStorage(false);
+  pending.set(null);
+  sfx.levelUp();
+  setEditorStep(4);
+  showToast(`Finaler Charakter erstellt & gespeichert: ${draft.name}`);
+}
+
 export function initEditorUi(cbs) {
   callbacks = cbs;
 
@@ -487,12 +550,18 @@ export function initEditorUi(cbs) {
   };
 
   document.getElementById('btnTriggerEvo').onclick = () => {
+    if (quick) rollDetails();
     draft.seed = draft.gen >= 2 ? newSeed() : 10000 + Math.floor(Math.random() * 89999);
     pending.set(draft);
     sfx.levelUp(); setEditorStep(2);
   };
 
-  document.getElementById('btnToStep3').onclick = () => { sfx.ui(); setEditorStep(3); };
+  document.getElementById('btnToStep3').onclick = () => {
+    sfx.ui();
+    if (!quick) { setEditorStep(3); return; }
+    rollBody();
+    finalizeChar();
+  };
 
   // Step 3 inputs
   document.getElementById('edName').oninput = e => { draft.name = e.target.value; };
@@ -523,14 +592,7 @@ export function initEditorUi(cbs) {
   };
 
   document.getElementById('btnBackStep2').onclick = () => { sfx.ui(); setEditorStep(2); };
-  document.getElementById('btnFinalizeChar').onclick = () => {
-    if (!draft.name.trim()) draft.name = 'Unikat';
-    saveDraftToStorage(false);
-    pending.set(null);
-    sfx.levelUp();
-    setEditorStep(4);
-    showToast(`Finaler Charakter erstellt & gespeichert: ${draft.name}`);
-  };
+  document.getElementById('btnFinalizeChar').onclick = finalizeChar;
 
   // Step 4 controls
   const stage = document.getElementById('lkStage');

@@ -128,7 +128,7 @@ export function setPlayerStage(newStage, announce = true, spawnBurstFn = null) {
 
 export function addResonanz(amt, onStage3Training, spawnBurstFn) {
   const { player } = state;
-  if (player.stage >= 4 || state.gameMode === 'story') return; // Story: Stufen über Gebiete
+  if (player.stage >= 4 || state.gameMode === 'story' || state.intro) return; // Story: Stufen über Gebiete
   player.resXp += state.gameMode === 'run' ? amt * 0.3 : amt;
   if (player.resXp >= 100) {
     player.resXp = 0;
