@@ -1,5 +1,6 @@
 // Konstrukte ab gen 5: aus Partikeln geformt, schießen nie von selbst.
 // Alle liegen in state.constructs und kommen über REC zurück wie bisher.
+import { pfRing } from './particleFx.js';
 import { state, poolCap } from '../state.js';
 import { dynamicGroup, scene } from '../world/arena3d.js';
 import { makeParticle } from '../world/particleForm.js';
@@ -144,9 +145,7 @@ function brittle(en) {
 }
 
 function flash(x, z, r, color) {
-  const m = new THREE.Mesh(new THREE.RingGeometry(r * 0.7, r, 32), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.75, side: THREE.DoubleSide }));
-  m.rotation.x = -Math.PI / 2; m.position.set(x, 0.25 + groundY(x, z), z);
-  addEffect(m, 0.3, k => m.scale.setScalar(0.3 + k * 0.7), false);
+  pfRing(x, z, r, color, 0.32, false, 0.25);
 }
 
 function halt(c) { c.stuck = true; c.vx = 0; c.vz = 0; c.cd.clear(); }

@@ -1,8 +1,8 @@
 // Wirkung von "Auge" (Kopf) und "Herz" (Brust)
+import { pfRing, pfSolid } from './particleFx.js';
 import { state, poolCap } from '../state.js';
 import { dynamicGroup } from '../world/arena3d.js';
 import { flat, ball } from '../world/comicStyle.js';
-import { addEffect } from './effects.js';
 import { inSmoke, smokeBetween } from './routing.js';
 import { marker, clearMarkers } from './markers.js';
 import { spawnFct, sfx } from '../ui/hud.js';
@@ -41,11 +41,7 @@ export function resetSenses() {
   s = fresh();
 }
 
-function ring(x, z, r, color, time = 0.35) {
-  const m = new THREE.Mesh(new THREE.RingGeometry(r * 0.75, r, 28), flat(color, 0.7));
-  m.rotation.x = -Math.PI / 2; m.position.set(x, 0.25, z);
-  addEffect(m, time, k => m.scale.setScalar(0.4 + k * 0.8), false);
-}
+const ring = (x, z, r, color, time = 0.35) => pfRing(x, z, r * 1.1, color, time, false, 0.25);
 
 // ---------- Treffer ----------
 // Panzerplatte fängt den Treffer ab, bevor er zählt
@@ -120,8 +116,7 @@ export function onParried(api) {
 export function onDodged(source) {
   if (eye() !== 'smoke' || !source || s.decoy) return;
   const p = state.player;
-  const mesh = new THREE.Group();
-  [[0.45, 0.6], [0.4, 1.25], [0.28, 1.85]].forEach(([r, y]) => { const puff = new THREE.Mesh(ball(r), flat(0xcfc6d6, 0.6)); puff.position.y = y; mesh.add(puff); });
+  const mesh = pfSolid('body');
   mesh.position.set(p.x, p.h || 0, p.z); dynamicGroup.add(mesh);
   s.decoy = { x: p.x, z: p.z, t: eyeStep([2.5, 3.5, 4.5, 4.5]), mesh };
   state.decoy = { x: p.x, z: p.z, h: p.h || 0, vx: 0, vz: 0, angle: p.angle, swingId: p.swingId, perch: null };

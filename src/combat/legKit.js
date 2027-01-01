@@ -1,11 +1,8 @@
 // Bausteine für die Bein-Bewegungen
 import { outside } from '../world/bounds.js';
 import { state } from '../state.js';
-import { flat, flame, ball } from '../world/comicStyle.js';
-import { addEffect } from './effects.js';
+import { pfDisc, pfPuff, pfFire, pfSpike, pfLine, pfGhost, pfWall } from './particleFx.js';
 import { groundY } from '../world/terrain.js';
-
-const THREE = window.THREE;
 
 // h kommt aus routing.js: { around, hit, smokeWall, ring, pull, anchor }
 export function legKit(mx, mz, api, h) {
@@ -58,47 +55,17 @@ export function legKit(mx, mz, api, h) {
     // Treffer auf der eigenen Bahn, solange die Bewegung läuft
     body(time, hit, r = 1.3) { k.frames(time, () => hit(p.x, p.z, r)); },
     // ---------- Aussehen ----------
-    disc(x, z, r, tint, life, opacity = 0.55, sides = 18) {
-      const m = new THREE.Mesh(new THREE.CircleGeometry(r, sides), flat(tint, opacity));
-      m.rotation.x = -Math.PI / 2; m.position.set(x, 0.1, z);
-      addEffect(m, life, f => { m.material.opacity = opacity * Math.min(1, (1 - f) * 2.5); });
-    },
-    plate: (x, z, r, tint, life) => k.disc(x, z, r, tint, life, 0.7, 6),
-    puff(x, y, z, r, tint, life, opacity = 0.55) {
-      const m = new THREE.Mesh(ball(r), flat(tint, opacity));
-      m.position.set(x, y, z);
-      addEffect(m, life, f => { m.scale.setScalar(0.7 + f); m.material.opacity = opacity * (1 - f); });
-    },
-    fire(x, z, life, size = 0.65) {
-      const g = new THREE.Group(); g.position.set(x, 0.3, z); g.add(flame(size));
-      addEffect(g, life, f => g.scale.setScalar(1 - f * 0.5));
-    },
-    spike(x, z, size, tint, life) {
-      const m = new THREE.Mesh(new THREE.ConeGeometry(size * 0.22, size, 5), flat(tint, 0.9));
-      m.position.set(x, size / 2, z);
-      addEffect(m, life, f => m.scale.setScalar(Math.min(1, f * 14) * (f > 0.85 ? (1 - f) / 0.15 : 1)));
-    },
-    line(x1, z1, x2, z2, width, tint, life, y = 0.12) {
-      const dx = x2 - x1, dz = z2 - z1;
-      const m = new THREE.Mesh(new THREE.BoxGeometry(width, width * 0.6, Math.max(0.05, Math.hypot(dx, dz))), flat(tint, 0.9));
-      m.position.set((x1 + x2) / 2, y, (z1 + z2) / 2); m.rotation.y = Math.atan2(dx, dz);
-      addEffect(m, life, f => { m.material.opacity = 0.9 * Math.min(1, (1 - f) * 3); });
-    },
-    ghost(x, z, life, tint = color) {
-      const g = new THREE.Group(); g.position.set(x, 0, z);
-      const bodyMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.42, 1.3, 12), flat(tint, 0.45));
-      const head = new THREE.Mesh(ball(0.34), flat(tint, 0.45));
-      bodyMesh.position.y = 0.75; head.position.y = 1.75; g.add(bodyMesh, head);
-      addEffect(g, life, f => { bodyMesh.material.opacity = head.material.opacity = 0.45 * (1 - f); });
-    },
+    // Alles aus den eigenen Partikeln, siehe particleFx.js
+    disc: pfDisc,
+    plate: (x, z, r, tint, life) => pfDisc(x, z, r, tint, life, 0.8, 6),
+    puff: (x, y, z, r, tint, life, opacity) => pfPuff(x, y, z, r, life, opacity),
+    fire: pfFire,
+    spike: pfSpike,
+    line: pfLine,
+    ghost: (x, z, life) => pfGhost(x, z, life),
     // Schild/Deckung quer zur Richtung: hält Geschosse auf und Gegner draußen
     wall(x, z, dx, dz, width, life, tint) {
-      const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = Math.atan2(dx, dz);
-      for (let i = 0; i < 4; i++) {
-        const c = new THREE.Mesh(new THREE.ConeGeometry(0.36, 1.3 + (i % 2) * 0.5, 6), flat(tint, 0.75));
-        c.position.set((i - 1.5) * width / 4, 0.65, 0); g.add(c);
-      }
-      addEffect(g, life, f => g.scale.set(1, Math.min(1, f * 12) * (f > 0.9 ? (1 - f) * 10 : 1), 1));
+      pfWall(x, z, dx, dz, width, life, tint);
       state.trails.push({ t: life, kind: 'wall', x, z, fx: dx, fz: dz, w: width });
     },
     // Gegner halten dich kurz noch für dort

@@ -2,13 +2,11 @@
 // Feuer bleibt der Düsensprung aus routing.js.
 import { outside } from '../world/bounds.js';
 import { state } from '../state.js';
-import { flat, ball } from '../world/comicStyle.js';
+import { makeParticle } from '../world/particleForm.js';
+import { pfGhost } from './particleFx.js';
 import { addEffect } from './effects.js';
 import { sfx } from '../ui/hud.js';
 import { groundY } from '../world/terrain.js';
-
-const THREE = window.THREE;
-
 
 // h: { around, hit, smokeWall, ring } aus routing.js
 export function runRiss(elem, mx, mz, api, h) {
@@ -25,9 +23,9 @@ export function runRiss(elem, mx, mz, api, h) {
     for (let i = 0; i < count; i++) {
       const a = (i / (count - 1) - 0.5) * spread;
       const dx = -(mx * Math.cos(a) + mz * Math.sin(a)), dz = -(mz * Math.cos(a) - mx * Math.sin(a));
-      const m = new THREE.Mesh(new THREE.ConeGeometry(size, size * 4.5, 5), flat(tint, 0.95));
-      m.position.set(x, 0.9, z); m.rotation.set(Math.PI / 2, 0, -Math.atan2(dx, dz));
-      addEffect(m, 0.42, k => { m.position.x = x + dx * speed * 0.42 * k; m.position.z = z + dz * speed * 0.42 * k; });
+      const m = makeParticle(state.currentEval, i, size * 15);
+      m.position.set(x, 0.9, z);
+      addEffect(m, 0.42, (k, dt) => { m.position.x = x + dx * speed * 0.42 * k; m.position.z = z + dz * speed * 0.42 * k; m.rotation.z += dt * 12; });
       list.push({ x, z, dx, dz });
     }
     let left = 0.42;
@@ -63,7 +61,7 @@ export function runRiss(elem, mx, mz, api, h) {
   } else if (elem === 'frost') {
     sfx.crack();
     for (let i = 0; i < 9; i++) {
-      const a = i * 0.7, m = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.7, 4), flat(0xcffafe, 0.9));
+      const a = i * 0.7, m = makeParticle(state.currentEval, i, 2);
       m.position.set(x, 0.3, z);
       addEffect(m, 0.8, k => {
         const r = 0.4 + 2.4 * Math.min(1, k * 2.5);
@@ -77,9 +75,9 @@ export function runRiss(elem, mx, mz, api, h) {
     sfx.smoke(); sfx.snap();
     for (let i = 0; i < 16; i++) {
       const a = Math.random() * Math.PI * 2, r = Math.random() * 2.3;
-      const m = new THREE.Mesh(ball(0.14 + Math.random() * 0.2), flat(i % 2 ? 0x84cc16 : 0x4d7c0f, 0.65));
+      const m = makeParticle(state.currentEval, i, 1.5);
       m.position.set(x + Math.sin(a) * r, 0.4 + Math.random() * 1.2, z + Math.cos(a) * r);
-      addEffect(m, 2.2, k => { m.scale.setScalar(0.6 + k); m.material.opacity = 0.65 * (1 - k); });
+      addEffect(m, 2.2, (k, dt) => { m.position.y += dt * 0.25; m.rotation.z += dt; m.material.opacity = 0.9 * (1 - k); });
     }
     burst(2.6, en => h.hit(api, en, 8 * power, 0, 0, 'SPOREN'));
     // Die Wolke bleibt liegen und vergiftet
@@ -92,11 +90,7 @@ export function runRiss(elem, mx, mz, api, h) {
     leap(22, 0.28, 1.8);
   } else if (elem === 'mind') {
     sfx.ping(); h.ring(x, z, 2.2, color);
-    const g = new THREE.Group(); g.position.set(x, 0, z);
-    const bodyMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.42, 1.3, 12), flat(color, 0.45));
-    const head = new THREE.Mesh(ball(0.34), flat(color, 0.45));
-    bodyMesh.position.y = 0.75; head.position.y = 1.75; g.add(bodyMesh, head);
-    addEffect(g, 0.9, k => { g.scale.set(1 - k * 0.5, 1 + k * 0.6, 1 - k * 0.5); bodyMesh.material.opacity = head.material.opacity = 0.45 * (1 - k); });
+    pfGhost(x, z, 0.9, (k, g) => g.scale.set(1 - k * 0.5, 1 + k * 0.6, 1 - k * 0.5));
     // Die Gegner halten dich kurz noch für dort, wo du gestanden hast
     const decoy = { x, z, h: p.h || 0, vx: 0, vz: 0, angle: p.angle, swingId: p.swingId, perch: null };
     if (!state.decoy) state.decoy = decoy;

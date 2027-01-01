@@ -1,7 +1,7 @@
 // Was die Ränge +1 bis +3 im Kampf tun. Hängt sich an jeden Einsatz eines Körperteils.
 import { state, poolCap } from '../state.js';
 import { dynamicGroup } from '../world/arena3d.js';
-import { flat } from '../world/comicStyle.js';
+import { pfRing, pfLine, pfDisc } from './particleFx.js';
 import { addEffect } from './effects.js';
 import { marker } from './markers.js';
 import { rankOf, signAt } from '../data/ranks.js';
@@ -20,16 +20,8 @@ const power = () => state.player.mods.damageMult || 1;
 let cool = {}, guard = { back: 0 };
 export const resetRanks = () => { cool = {}; guard = { back: 0 }; };
 
-function wave(at, r, tint, inward = false) {
-  const m = new THREE.Mesh(new THREE.RingGeometry(r * 0.86, r, 36), flat(tint, 0.75));
-  m.rotation.x = -Math.PI / 2; m.position.set(at.x, 0.28, at.z);
-  addEffect(m, 0.38, k => m.scale.setScalar(inward ? 1.05 - k * 0.85 : 0.25 + k * 0.8), false);
-}
-function bolt(a, b, tint) {
-  const m = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.09, Math.max(0.1, dist(a, b))), flat(tint, 0.95));
-  m.position.set((a.x + b.x) / 2, 1.25, (a.z + b.z) / 2); m.rotation.y = Math.atan2(b.x - a.x, b.z - a.z);
-  addEffect(m, 0.25);
-}
+const wave = (at, r, tint, inward = false) => pfRing(at.x, at.z, r, tint, 0.38, inward, 0.28);
+const bolt = (a, b, tint) => pfLine(a.x, a.z, b.x, b.z, 0.1, tint, 0.28, 1.25);
 // Läuft über die Effekte mit: pausiert und endet mit dem Gebiet
 function after(time, fn) { let t = time; addEffect(new THREE.Group(), time + 0.2, (k, step) => { if (t > -99) { t -= step; if (t <= 0) { t = -99; fn(); } } }, false); }
 function during(time, fn) { addEffect(new THREE.Group(), time, (k, step) => fn(step), false); }
@@ -89,8 +81,9 @@ const SIGNS = {
     near(at, 7).filter(en => !hits.has(en)).forEach(en => hit(api, en, 4, 'AUSLÄUFER'));
     if (r >= 2) {
       const kind = KIND[state.currentEval.t1.elem] || 'normal';
-      const field = new THREE.Mesh(new THREE.RingGeometry(2.4, 3.5, 36), flat(color(), 0.35));
-      field.rotation.x = -Math.PI / 2; field.position.set(at.x, 0.14, at.z);
+      const field = new THREE.Group();
+      field.position.set(at.x, 0.14, at.z);
+      pfDisc(at.x, at.z, 3.5, color(), 2.5, 0.5, 36);
       let tick = 0.4;
       addEffect(field, 2.5, (k, step) => {
         tick -= step;

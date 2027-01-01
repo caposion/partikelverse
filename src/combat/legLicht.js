@@ -2,23 +2,14 @@
 // Elektrisch bleibt der Zickzack aus routing.js.
 import { outside } from '../world/bounds.js';
 import { state } from '../state.js';
-import { flat, flame, ball } from '../world/comicStyle.js';
-import { addEffect } from './effects.js';
+import { pfLine, pfFire, pfDisc, pfPuff, pfGhost, pfSpike } from './particleFx.js';
 import { sfx } from '../ui/hud.js';
 import { groundY } from '../world/terrain.js';
-
-const THREE = window.THREE;
-
-
 
 // Richtung (mx, mz) um a drehen
 const turn = (mx, mz, a) => [mx * Math.cos(a) + mz * Math.sin(a), mz * Math.cos(a) - mx * Math.sin(a)];
 
-function stroke(x, z, dx, dz, len, width, color, life) {
-  const m = new THREE.Mesh(new THREE.BoxGeometry(width, 0.06, len), flat(color, 0.9));
-  m.position.set(x + dx * len / 2, 0.12, z + dz * len / 2); m.rotation.y = Math.atan2(dx, dz);
-  addEffect(m, life, k => { m.material.opacity = 0.9 * Math.min(1, (1 - k) * 3); m.scale.x = 1 - k * 0.4; });
-}
+const stroke = (x, z, dx, dz, len, width, color, life) => pfLine(x, z, x + dx * len, z + dz * len, width, color, life);
 
 // h: { around, hit, smokeWall, ring } aus routing.js
 export function runLicht(elem, mx, mz, api, h) {
@@ -49,8 +40,7 @@ export function runLicht(elem, mx, mz, api, h) {
       dash(24, 0.1); h.ring(p.x, p.z, 1.3, color); body();
       const x = p.x, z = p.z;
       branches(1.0, 3, (dx, dz) => [0.8, 1.7, 2.6].forEach(l => {
-        const g = new THREE.Group(); g.position.set(x + dx * l, 0.3, z + dz * l); g.add(flame(0.65));
-        addEffect(g, 1.4, k => g.scale.setScalar(1 - k * 0.5)); zone(x + dx * l, z + dz * l, 0.6, 1.4);
+        pfFire(x + dx * l, z + dz * l, 1.4, 0.6); zone(x + dx * l, z + dz * l, 0.6, 1.4);
       }));
     }, en => h.hit(api, en, 13 * power, 0, 0, 'FUNKEN'));
   } else if (elem === 'water') {
@@ -62,9 +52,7 @@ export function runLicht(elem, mx, mz, api, h) {
       body();
       [-1, 1].forEach(side => {
         const x = p.x + mz * side * spread, z = p.z - mx * side * spread;
-        const m = new THREE.Mesh(new THREE.CircleGeometry(0.55, 14), flat(color, 0.6));
-        m.rotation.x = -Math.PI / 2; m.position.set(x, 0.1, z);
-        addEffect(m, 1.5, k => { m.material.opacity = 0.6 * (1 - k); });
+        pfDisc(x, z, 0.6, color, 1.5, 0.6);
         zone(x, z, 0.65, 1.3);
       });
     }, en => { en.chillT = Math.max(en.chillT || 0, 2); h.hit(api, en, 10 * power, 0, 0, 'DELTA'); });
@@ -85,10 +73,8 @@ export function runLicht(elem, mx, mz, api, h) {
     for (let i = 1; i <= 5; i++) {
       const bx = sx + mx * len * i / 6, bz = sz + mz * len * i / 6, side = i % 2 ? 1 : -1;
       [0.5, 1.1, 1.7].forEach(o => {
-        const m = new THREE.Mesh(ball(0.42 - o * 0.12), flat(0xcfc6d6, 0.55));
         const x = bx + mz * side * o, z = bz - mx * side * o;
-        m.position.set(x, 0.8, z);
-        addEffect(m, 1.1, k => { m.scale.setScalar(1 + k); m.material.opacity = 0.55 * (1 - k); });
+        pfPuff(x, 0.8, z, 0.45 - o * 0.12, 1.1, 0.6);
         zone(x, z, 0.6, 0.6);
       });
       zone(bx, bz, 1.0, 0.3);
@@ -131,15 +117,7 @@ export function runLicht(elem, mx, mz, api, h) {
     const x = p.x, z = p.z;
     const ghosts = [-1, 1].map(side => {
       const [dx, dz] = turn(mx, mz, side * 1.05);
-      const g = new THREE.Group(); g.position.set(x, groundY(x, z), z);
-      const bodyMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.42, 1.3, 12), flat(color, 0.5));
-      const head = new THREE.Mesh(ball(0.34), flat(color, 0.5));
-      bodyMesh.position.y = 0.75; head.position.y = 1.75; g.add(bodyMesh, head);
-      addEffect(g, 1.0, k => {
-        const l = 4 * Math.min(1, k * 2.5);
-        g.position.x = x + dx * l; g.position.z = z + dz * l;
-        bodyMesh.material.opacity = head.material.opacity = 0.5 * Math.min(1, (1 - k) * 4);
-      }, false);
+      pfGhost(x, z, 1, (k, g) => { const l = 4 * Math.min(1, k * 2.5); g.position.x = x + dx * l; g.position.z = z + dz * l; });
       return { x: x + dx * 4, z: z + dz * 4, h: 0, vx: 0, vz: 0, angle: p.angle, swingId: p.swingId, perch: null };
     });
     // Ein Trugbild zieht die Gegner kurz auf sich (nicht, wenn schon eins steht)
@@ -176,12 +154,7 @@ export function runLicht(elem, mx, mz, api, h) {
       side *= -1;
       const [dx, dz] = turn(mx, mz, side * 1.05);
       p.dashVx = dx * 24; p.dashVz = dz * 24;
-      const g = new THREE.Group(); g.position.set(p.x, 0, p.z);
-      [[0, 0, 0.9], [0.28, 0.1, 0.55], [-0.22, -0.15, 0.6]].forEach(([ox, oz, size]) => {
-        const c = new THREE.Mesh(new THREE.ConeGeometry(0.18, size, 5), flat(color, 0.9));
-        c.position.set(ox, size / 2, oz); c.rotation.z = -ox; g.add(c);
-      });
-      addEffect(g, 2.4, k => g.scale.setScalar(Math.min(1, k * 14) * (k > 0.85 ? (1 - k) / 0.15 : 1)));
+      pfSpike(p.x, p.z, 1, color, 2.4);
       zone(p.x, p.z, 0.8, 2.2);
     }, en => h.hit(api, en, 13 * power, 0, 0, 'SPLITTER'));
   }

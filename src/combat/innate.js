@@ -1,10 +1,9 @@
 // Angeborene Male an Brust (Reaktion auf Treffer) und Kopf (Wahrnehmung), ab gen 3
+import { pfRing, pfLine } from './particleFx.js';
 import { discover } from '../data/book.js';
 import { chestInfo } from '../data/chestMoves.js';
 import { state } from '../state.js';
 import { dynamicGroup } from '../world/arena3d.js';
-import { flat } from '../world/comicStyle.js';
-import { addEffect } from './effects.js';
 import { liveZones } from './marks.js';
 import { marker } from './markers.js';
 import { spawnFct, sfx } from '../ui/hud.js';
@@ -15,7 +14,6 @@ import { ranked } from './rankMoves.js';
 import { rankOf } from '../data/ranks.js';
 import { headSight, headReset } from './headRanks.js';
 
-const THREE = window.THREE;
 const KIND = { fire: 'fire', electric: 'electric', water: 'water', frost: 'frost', bio: 'bio', mind: 'mind' };
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const isDummy = en => en.type === 'dummy' || en.type === 'armorDummy';
@@ -30,17 +28,9 @@ let cooldown = 0, shield = 0;
 export const innateState = () => ({ cooldown, shield });
 export function resetInnate() { cooldown = 0; shield = 0; headReset(); }
 
-function ring(x, z, r, color, time = 0.35) {
-  const m = new THREE.Mesh(new THREE.RingGeometry(r * 0.75, r, 28), flat(color, 0.7));
-  m.rotation.x = -Math.PI / 2; m.position.set(x, 0.25, z);
-  addEffect(m, time, k => m.scale.setScalar(0.4 + k * 0.8), false);
-}
+const ring = (x, z, r, color, time = 0.35) => pfRing(x, z, r * 1.1, color, time, false, 0.25);
 
-function line(a, b, color) {
-  const len = Math.max(0.1, dist(a, b)), m = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.09, len), flat(color, 0.95));
-  m.position.set((a.x + b.x) / 2, 1.2, (a.z + b.z) / 2); m.rotation.y = Math.atan2(b.x - a.x, b.z - a.z);
-  addEffect(m, 0.22);
-}
+const line = (a, b, color) => pfLine(a.x, a.z, b.x, b.z, 0.12, color, 0.28, 1.2);
 
 // ---------- Brust ----------
 export function chestReaction(api) {

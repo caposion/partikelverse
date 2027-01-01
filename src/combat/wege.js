@@ -1,12 +1,10 @@
 // Kampfwirkung der sechs Wege (nur Charaktere ab gen 2)
+import { pfRing, pfSolid } from './particleFx.js';
 import { state } from '../state.js';
 import { dynamicGroup } from '../world/arena3d.js';
-import { flat } from '../world/comicStyle.js';
 import { recallMotes } from './motes.js';
-import { addEffect } from './effects.js';
 import { spawnFct, sfx } from '../ui/hud.js';
 
-const THREE = window.THREE;
 const isDummy = en => en.type === 'dummy' || en.type === 'armorDummy';
 const alive = en => en.hp > 0 && state.enemies.includes(en);
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -26,11 +24,7 @@ export function resetWege() {
 
 export const wegeRange = () => (weg() === 3 && has('ventil') ? 1.12 : 1);
 
-function ring(x, z, r, color, time = 0.35) {
-  const m = new THREE.Mesh(new THREE.RingGeometry(r * 0.75, r, 28), flat(color, 0.7));
-  m.rotation.x = -Math.PI / 2; m.position.set(x, 0.25, z);
-  addEffect(m, time, k => m.scale.setScalar(0.4 + k * 0.8), false);
-}
+const ring = (x, z, r, color, time = 0.35) => pfRing(x, z, r * 1.1, color, time, false, 0.25);
 
 export function onParry() {
   if (weg() !== 2) return;
@@ -83,7 +77,7 @@ export function onSwing(api, { hits, heavy, finisher, dmg }) {
   if (path === 4 && strong) {
     const max = has('verdichtung') ? 3 : 2, life = has('verdichtung') ? 6.5 : 4;
     while (w.pillars.length >= max) dynamicGroup.remove(w.pillars.shift().mesh);
-    const mesh = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.75, 1.8, 6), flat(color, 0.9));
+    const mesh = pfSolid('pillar');
     const dx = main.x - player.x, dz = main.z - player.z, d = Math.hypot(dx, dz) || 1;
     const x = main.x + dx / d * 1.1, z = main.z + dz / d * 1.1;
     mesh.position.set(x, 0.9, z); dynamicGroup.add(mesh);

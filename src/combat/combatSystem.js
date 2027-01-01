@@ -1,3 +1,4 @@
+import { pfLine, pfRing } from './particleFx.js';
 import { wanted } from '../quality.js';
 import { MARK_NAMES } from '../data/universeData.js';
 import { getCharById } from '../data/universeData.js';
@@ -78,6 +79,8 @@ export function spawnBurst(x, y, z, color, count = 10, speed = 5.5, life = 0.42,
 }
 
 export function spawnArcLine(x1, y1, z1, x2, y2, z2, color = 0xa855f7, life = 0.22) {
+  // In deiner Farbe ist es dein Angriff: dann fliegen deine Partikel mit
+  if (state.currentEval && color === state.currentEval.colorHex) pfLine(x1, z1, x2, z2, 0.1, color, life + 0.06, (y1 + y2) / 2, false);
   const pts = [];
   for (let i = 0; i <= 6; i++) {
     const t = i / 6, j = (i === 0 || i === 6) ? 0 : 0.45;
@@ -902,9 +905,7 @@ export function doLmbAttack(heavy = false) {
 
   const hasRing = player.runMarks.chest === 'ring' || player.ink?.chest === 'ring';
   if (hasRing) {
-    const ring = new THREE.Mesh(new THREE.RingGeometry(0.6, 3.6, 24), new THREE.MeshBasicMaterial({ color: currentEval.colorHex, transparent: true, opacity: 0.55, side: THREE.DoubleSide }));
-    ring.rotation.x = -Math.PI / 2; ring.position.set(player.x, 0.18 + (player.h || 0), player.z);
-    dynamicGroup.add(ring); setTimeout(() => dynamicGroup.remove(ring), 170);
+    pfRing(player.x, player.z, 3.6, currentEval.colorHex, 0.22);
   }
 
   const hitCos = st.arc + (tier === 'low' ? -0.3 : tier === 'high' ? 0.1 : 0) + (currentEval.form?.arc || 0) + (move.arc || 0);
@@ -1100,9 +1101,7 @@ function strikeEffects(arm, { hits, finisher, dmg, dirX, dirZ, color }) {
   if (mark === 'riss') {
     const len = strong ? 10 : 7, wide = strong ? 1.4 : 0.9;
     sfx.crack(); state.shakeIntensity = Math.max(state.shakeIntensity, 0.45);
-    const beam = new THREE.Mesh(new THREE.BoxGeometry(wide, 0.2, len), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.7 }));
-    beam.position.set(player.x + dirX * len / 2, 1.1 + (player.h || 0), player.z + dirZ * len / 2); beam.rotation.y = player.angle;
-    addEffect(beam, 0.2);
+    pfLine(player.x, player.z, player.x + dirX * len, player.z + dirZ * len, wide, color, 0.28, 1.1 + (player.h || 0), false);
     [...state.enemies].forEach(en => {
       const dx = en.x - player.x, dz = en.z - player.z, along = dx * dirX + dz * dirZ;
       if (along > 0 && along < len + en.r && Math.abs(dx * dirZ - dz * dirX) < wide + en.r) damageEnemy(en, dmg * (strong ? 1.2 : 0.7), 'normal', dirX * 11, dirZ * 11, true, 'DRUCKSTOSS');
@@ -1110,9 +1109,7 @@ function strikeEffects(arm, { hits, finisher, dmg, dirX, dirZ, color }) {
   } else if (mark === 'ring') {
     const r = strong ? 5.8 : 4.2;
     sfx.metal();
-    const wave = new THREE.Mesh(new THREE.RingGeometry(r * 0.8, r, 36), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.7, side: THREE.DoubleSide }));
-    wave.rotation.x = -Math.PI / 2; wave.position.set(player.x, 0.2 + (player.h || 0), player.z);
-    addEffect(wave, 0.3, k => wave.scale.setScalar(0.3 + k * 0.7), false);
+    pfRing(player.x, player.z, r, color, 0.34);
     [...state.enemies].forEach(en => {
       const dx = en.x - player.x, dz = en.z - player.z, d = Math.hypot(dx, dz) || 1;
       if (d < r + en.r) damageEnemy(en, dmg * (strong ? 0.9 : 0.55), 'normal', dx / d * 8, dz / d * 8, true, 'RUNDWELLE');
@@ -1147,7 +1144,8 @@ function wegeApi() {
 function drawBeam(len, color) {
   const { player } = state, g = new THREE.Group();
   g.position.set(player.x, 1.2 + (player.h || 0), player.z); g.rotation.y = player.angle;
-  [[0.55, color, 0.75], [0.2, 0xffffff, 0.95]].forEach(([w, col, o]) => {
+  pfLine(player.x, player.z, player.x + Math.sin(player.angle) * len, player.z + Math.cos(player.angle) * len, 0.45, color, 0.3, 1.2 + (player.h || 0), false);
+  [[0.3, color, 0.45], [0.1, 0xffffff, 0.95]].forEach(([w, col, o]) => {
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, w, len), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: o }));
     m.position.z = len / 2; g.add(m);
   });
