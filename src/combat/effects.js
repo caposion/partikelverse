@@ -1,4 +1,5 @@
 // Sichtbare Kampfeffekte: Klingenschweif, Element-Angriffe, Auflösung besiegter Gegner
+import { wanted } from '../quality.js';
 import { state } from '../state.js';
 import { dynamicGroup } from '../world/arena3d.js';
 import { flat, shard, lathe, ball } from '../world/comicStyle.js';
@@ -29,7 +30,7 @@ export function updateEffects(dt) {
 const LIMIT = 150;
 function bit(i, color, size, x, y, z, life, step) {
   const ev = state.currentEval;
-  if (!ev || state.effects.length > LIMIT) return;
+  if (!ev || state.effects.length > LIMIT || !wanted()) return;
   const m = makeParticle(ev, i, size), alpha = m.userData.alpha, b = [m.scale.x, m.scale.y, m.scale.z];
   if (color !== ev.colorHex && i % 3 !== 2) m.material.color.setHex(color);
   m.position.set(x, y, z);

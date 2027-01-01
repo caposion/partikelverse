@@ -1,4 +1,5 @@
 // Zurück von überall, Pause im Kampf und Rückfragen auf der Seite (confirm() gibt es in manchen Ansichten nicht)
+import { setQuality, nextChoice, qualityLabel } from '../quality.js';
 import { state } from '../state.js';
 
 const $ = id => document.getElementById(id);
@@ -33,6 +34,7 @@ export function openPause() {
   box.innerHTML = `<div class="sheet-card"><h3>Pause</h3>
     <button id="btnResume" class="sheet-btn blue">Weiterspielen</button>
     <button id="btnPauseBook" class="sheet-btn">📖 Entdeckungsbuch</button>
+    <button id="btnPauseQuality" class="sheet-btn">🎨 Grafik: ${qualityLabel()}</button>
     <p>${note}</p>
     <button id="btnPauseChar" class="sheet-btn">Charakter wählen</button>
     <button id="btnPauseTitle" class="sheet-btn">Hauptmenü</button></div>`;
@@ -40,6 +42,7 @@ export function openPause() {
   box.classList.remove('hidden');
   $('btnResume').onclick = closePause;
   if (state.intro) { $('btnPauseSkip').onclick = () => { box.classList.add('hidden'); actions.skip(); }; return; }
+  $('btnPauseQuality').onclick = () => setQuality(nextChoice());
   $('btnPauseBook').onclick = () => actions.book();
   $('btnPauseChar').onclick = () => { box.classList.add('hidden'); actions.chars(); };
   $('btnPauseTitle').onclick = () => { box.classList.add('hidden'); actions.title(); };

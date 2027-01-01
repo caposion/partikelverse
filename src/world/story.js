@@ -1,4 +1,5 @@
 // Story-Modus: endlos neu gewürfelte Gebiete in wechselnden Formen, über Durchgänge verbunden
+import { bakeStatic } from './bake.js';
 import { ARENA_HALF, state, poolCap } from '../state.js';
 import { mulberry32 } from '../data/dnaEngine.js';
 import { makeLayout, loadArena } from './arenaGen.js';
@@ -200,6 +201,7 @@ function buildArea(s, i) {
   const group = new THREE.Group(); themeGroup.add(group);
   const area = { i, cx, cz, shape, name: SHAPES[shape].name, rects, walk: rects.map(r => rectAt(cx, cz, r)), layout, group };
   buildShell(area, sides);
+  bakeStatic(group);
 
   const marks = [worldGroup.children.length, state.covers.length, state.puddles.length, state.transformers.length, state.hazards.length];
   const more = s.areas.length > 0;

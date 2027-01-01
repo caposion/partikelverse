@@ -1,7 +1,7 @@
 // Lebender Partikelschwarm um die Figur: ruhig wenige, im Kampf viele, beim Angriff am Arm, beim Sprung an den Beinen
 import { state } from '../state.js';
 import { dynamicGroup } from './arena3d.js';
-import { makeParticle } from './particleForm.js';
+import { makeParticle, formOf } from './particleForm.js';
 
 const THREE = window.THREE;
 const N = 24;
@@ -20,7 +20,7 @@ export function swarmCount(fraction, threat, mode, charge) {
 }
 
 // Zielpunkt eines Partikels in Körperkoordinaten (+z vorne, +x Waffenarm). Nie in Bodennähe außer an den Beinen
-export function swarmTarget(mode, id, i, t, charge, hand) {
+export function swarmTarget(mode, id, i, t, charge, hand, st = null) {
   const u = frac(i * 0.618), a = i * 2.399;
   if (mode === 'arm') {
     const r = 0.46 - 0.24 * charge, ang = a + t * (5 + 7 * charge), h = (u - 0.5) * 2, ring = Math.sqrt(1 - h * h * 0.8);
@@ -32,6 +32,9 @@ export function swarmTarget(mode, id, i, t, charge, hand) {
     return [side + Math.cos(ang) * 0.24, 0.3 + u * 0.75, Math.sin(ang) * 0.24];
   }
   if (mode === 'block') return [(u - 0.5) * 1.5, 0.95 + frac(i * 0.37) * 1.1, 0.78 - Math.abs(u - 0.5) * 0.45];
+  // Suprafluid kriecht als Band von den Füßen hoch, Kondensat kreist im Gleichtakt
+  if (st === 'supra') { const up = frac(i / N + t * 0.09), ang = up * 11 + t * 0.5; return [Math.cos(ang) * (0.5 - up * 0.1), 0.35 + up * 1.95, Math.sin(ang) * (0.5 - up * 0.1)]; }
+  if (st === 'kondensat') { const ang = i / N * Math.PI * 2 + t * 0.9; return [Math.cos(ang) * 0.72, 1.45 + Math.sin(t * 3) * 0.28 + (i % 2) * 0.4, Math.sin(ang) * 0.72]; }
   let ang = a + t * 0.8, r = 0.62 + 0.1 * Math.sin(t * 1.7 + i), y = 1.15 + u * 0.95 + 0.08 * Math.sin(t * 2 + i);
   if (id === 'feuer' || id === 'rauch') { const up = frac(t * (id === 'feuer' ? 0.55 : 0.22) + u); y = 1.1 + up * 1.2; r = 0.68 - up * 0.28; }
   else if (id === 'wasser') { ang = a + t * 1.4; y = 1.55 + Math.sin(a * 2 + t * 2.4) * 0.45; }
@@ -48,6 +51,7 @@ export function buildSwarm(ev, model) {
     mesh.visible = false; group.add(mesh);
     parts.push({ mesh, base: [mesh.scale.x, mesh.scale.y, mesh.scale.z], pos: [0, 1.4, 0], s: 0 });
   }
+  const still = i => ev.state === 'kondensat' || formOf(ev, i).upright;
   let last = 0, fight = 0;
 
   // Position der Waffenhand in Körperkoordinaten
@@ -73,7 +77,8 @@ export function buildSwarm(ev, model) {
       else if (pose.swing >= 0) mode = 'swing';
       else if (pose.block) mode = 'block';
     } else threat = 0.3;
-    const count = swarmCount(fraction, threat, mode === 'swing' ? 'orbit' : mode, charge);
+    // Seltene Zustände sieht man auch in Ruhe
+    const count = swarmCount(fraction, ev.state ? Math.max(threat, 0.45) : threat, mode === 'swing' ? 'orbit' : mode, charge);
     const hand = mode === 'arm' || mode === 'swing' ? handPos() : null;
     const follow = 1 - Math.exp(-dt * (mode === 'orbit' ? 6 : 16));
     parts.forEach((q, i) => {
@@ -83,12 +88,12 @@ export function buildSwarm(ev, model) {
       q.s += ((on ? 1 : 0) - q.s) * (1 - Math.exp(-dt * (on ? 7 : 11)));
       q.mesh.visible = q.s > 0.04;
       if (!q.mesh.visible) return;
-      const goal = on ? swarmTarget(mode, id, i, t, charge, hand) : [0, 1.45, 0];
+      const goal = on ? swarmTarget(mode, id, i, t, charge, hand, ev.state) : [0, 1.45, 0];
       for (let k = 0; k < 3; k++) q.pos[k] += (goal[k] - q.pos[k]) * follow;
       q.mesh.position.set(q.pos[0], q.pos[1], q.pos[2]);
       const size = q.s * (mode === 'arm' && on ? 1 + 0.45 * charge : 1);
       q.mesh.scale.set(q.base[0] * size, q.base[1] * size, q.base[2] * size);
-      if (id !== 'feuer') q.mesh.rotation.z = t * 1.5 + i;
+      if (!still(i)) q.mesh.rotation.z = t * 1.5 + i;
     });
     return count;
   }

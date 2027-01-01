@@ -1,3 +1,4 @@
+import { wanted } from '../quality.js';
 import { MARK_NAMES } from '../data/universeData.js';
 import { getCharById } from '../data/universeData.js';
 import { syncStageVisuals } from './evolution.js';
@@ -58,6 +59,7 @@ export function spawnBurst(x, y, z, color, count = 10, speed = 5.5, life = 0.42,
   const ev = state.currentEval;
   const own = ev && (color === ev.colorHex || color === ev.accentHex);
   for (let i = 0; i < count; i++) {
+    if (!wanted()) continue;
     if (own) {
       const n = color === ev.accentHex ? 2 : i, form = formOf(ev, n), m = makeParticle(ev, n);
       const a = Math.random() * Math.PI * 2, sp = speed * (0.4 + Math.random() * 0.8);

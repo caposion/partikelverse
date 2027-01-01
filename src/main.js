@@ -1,3 +1,4 @@
+import { quality, initQuality, setQuality, nextChoice, qualityLabel, meter } from './quality.js';
 import { startIntro, skipIntro, updateIntro, initIntroUi } from './ui/intro.js';
 import { introSeen } from './data/introState.js';
 import { initNav, openPause } from './ui/nav.js';
@@ -18,7 +19,7 @@ import { state } from './state.js';
 import { loadCustomChars, getCharById } from './data/universeData.js';
 import { evaluateChar, zonesToRunMarks } from './data/dnaEngine.js';
 import {
-  initArena3D, updateEnvironmentAmbient,
+  initArena3D, updateEnvironmentAmbient, applyQuality,
   renderer, scene, camera, playerGroup, dynamicGroup
 } from './world/arena3d.js';
 import { loadArena } from './world/arenaGen.js';
@@ -323,6 +324,7 @@ function wireUiButtons() {
   document.getElementById('btnRetry').onclick = startGame;
   window.addEventListener('enterstory', () => { state.gameMode = 'story'; state.daily = null; startGame(); });
   document.getElementById('btnMenuToggle').onclick = openPause;
+  buildQualityButton();
   initNav({ skip: skipIntro, book: openBook, chars: () => returnToMenu('menuChar'), title: () => returnToMenu('menuTitle') });
   addMenuButtons();
   initIntroUi();
@@ -374,6 +376,21 @@ function wireUiButtons() {
   };
 }
 
+// Grafikstufe: Knopf im Startmenü (und in der Pause)
+function showQuality() {
+  ['btnQuality', 'btnPauseQuality'].forEach(id => { const b = document.getElementById(id); if (b) b.textContent = `🎨 Grafik: ${qualityLabel()}`; });
+}
+function buildQualityButton() {
+  const b = document.createElement('button');
+  b.id = 'btnQuality'; b.className = 'menu-small text-sky-300';
+  b.onclick = () => { sfx.init(); sfx.ui(); setQuality(nextChoice()); };
+  document.getElementById('btnStartDevice').after?.(b);
+  const css = document.createElement('style');
+  css.textContent = '.lowfx *{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}';
+  document.head?.appendChild(css);
+  showQuality();
+}
+
 let lastTime = performance.now();
 
 // Look-Editor: Figur (oder Kopf) passend in den freien Bereich über den Reitern stellen
@@ -385,13 +402,14 @@ function frameLook() {
   camera.position.set(0, y + dist * (head ? 0.06 : 0.16), dist);
   camera.lookAt(0, y, 0);
   // Kisten und Wände zwischen Kamera und Figur wegschneiden
-  camera.userData.near ??= camera.near;
+  camera.userData.near = camera.userData.near ?? camera.near;
   camera.near = Math.max(camera.userData.near, dist - 1.7);
   camera.setViewOffset(W, H, W / 2 - (r.left + r.width / 2), H / 2 - (r.top + r.height / 2), W, H);
 }
 
 function tick(now) {
   requestAnimationFrame(tick);
+  if (state.gameState === 'playing' && meter.tick((now - lastTime) / 1000)) showToast(`Grafik angepasst: ${quality.level}, damit es flüssig läuft`);
   const rawDt = Math.min((now - lastTime) / 1000, 0.05);
   lastTime = now;
 
@@ -471,7 +489,9 @@ function tick(now) {
 
 // Boot
 loadCustomChars();
+initQuality(q => { applyQuality(q); showQuality(); });
 initArena3D();
+applyQuality(quality);
 loadArena();
 initControls();
 wireUiButtons();

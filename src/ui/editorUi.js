@@ -98,7 +98,7 @@ function createBlankDraft() {
     t2: 'metall',
     mastery: MASTERIES[0],
     density: 55,
-    gen: 5,
+    gen: 6,
     seed: newSeed(),
     mass: 52,
     age: 29,
@@ -230,28 +230,37 @@ function renderStep1() {
   document.getElementById('edDensityVal').textContent = `${draft.density}%`;
 }
 
+// Seltene Zustände bleiben bis zum Aha-Moment verdeckt
+function showBind(ev, hide = false) {
+  const el = document.getElementById('edRevBind');
+  el.textContent = hide ? '???' : ev.rare ? `✦ ${ev.bindType}` : ev.bindType;
+  el.style.color = ev.rare && !hide ? '#fde68a' : '';
+}
+
 function renderStep2() {
   const go = document.getElementById('btnToStep3');
-  go.dataset.text ??= go.textContent;
+  go.dataset.text = go.dataset.text ?? go.textContent;
   go.textContent = quick ? 'Charakter fertigstellen →' : go.dataset.text;
   const note = document.getElementById('edSwatch1').parentElement?.nextElementSibling;
   if (note) {
-    note.dataset.text ??= note.textContent;
+    note.dataset.text = note.dataset.text ?? note.textContent;
     note.textContent = quick ? 'Wie dein Körper diese Partikel leitet, würfelt jetzt das Spiel.' : note.dataset.text;
   }
   const ev = evaluateChar(draft);
   particles.reset();
   // Aha-Moment: erst die gewohnte Farbe, dann flammt die seltene auf
-  revealAt = ev.special ? Date.now() + 1400 : 0;
-  if (ev.special) setTimeout(() => {
+  const aha = ev.special || ev.rare;
+  revealAt = aha ? Date.now() + 1400 : 0;
+  if (aha) setTimeout(() => {
     if (state.gameState !== 'editor' || state.editorStep !== 2 || evaluateChar(draft).dnaCode !== ev.dnaCode) return;
-    particles.reset(); sfx.levelUp(); showToast(`✦ Seltene Farbe: ${ev.special.name}`);
+    particles.reset(); sfx.levelUp(); showToast(ev.rare ? `✦ Seltener Zustand: ${ev.rare.name}${ev.special ? ` in ${ev.special.name}` : ''}` : `✦ Seltene Farbe: ${ev.special.name}`);
+    showBind(ev);
     document.getElementById('edRevForm').style.color = ev.css1;
     document.getElementById('edSwatch1').style.background = ev.css1;
   }, 1400);
   document.getElementById('edRevForm').textContent = ev.formName;
   document.getElementById('edRevForm').style.color = ev.special ? ev.special.base : ev.css1;
-  document.getElementById('edRevBind').textContent = ev.bindType;
+  showBind(ev, !!ev.rare);
   document.getElementById('edRevDna').textContent = ev.dnaCode;
   document.getElementById('edRevDeviation').textContent = ev.deviated
     ? `⚡ Evolutions-Abweichung! Effektive Dichte kippte auf ${ev.effectiveDensity}% → ${ev.formName}.`
@@ -485,7 +494,8 @@ export function tickEditorParticleCanvas() {
   const info = state.editorStep === 4 && lookTab === 'info';
   if (state.editorStep !== 2 && !info) return;
   const ev = evaluateChar(draft);
-  particles.draw(document.getElementById(info ? 'lkParticles' : 'edParticleCanvas'), ev, !info && ev.special && Date.now() < revealAt ? ev.special.base : ev.css1);
+  particles.draw(document.getElementById(info ? 'lkParticles' : 'edParticleCanvas'), ev,
+    ...(!info && Date.now() < revealAt ? [ev.special ? ev.special.base : ev.css1, null] : []));
 }
 
 // Info-Reiter: das Partikel-Fenster aus der Evolution sitzt oben
@@ -508,7 +518,9 @@ function buildParticleBox() {
 function renderParticleBox() {
   const ev = evaluateChar(draft), set = (id, text) => { document.getElementById(id).textContent = text; };
   particles.reset();
-  set('lkPartName', ev.formName); set('lkPartBind', ev.bindType);
+  set('lkPartName', ev.formName); set('lkPartBind', ev.rare ? `✦ ${ev.bindType}` : ev.bindType);
+  document.getElementById('lkPartBind').style.color = ev.rare ? '#fde68a' : '';
+  document.getElementById('lkPartBind').title = ev.rare ? ev.rare.text : '';
   document.getElementById('lkPartName').style.color = ev.css1;
   const short = t => t.name.split(' /')[0];
   set('lkPartMix', ev.t1.id === ev.t2.id ? short(ev.t1) : `${short(ev.t1)} + ${short(ev.t2)}`);

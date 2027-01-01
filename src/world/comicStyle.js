@@ -45,10 +45,15 @@ export function outline(mesh, t = 0.06) {
   return mesh;
 }
 
+// Kleine Gegnerteile brauchen weniger Ecken als die eigene Figur im Editor
+let detail = 1;
+export function setDetail(k) { detail = k; }
+const seg = n => Math.max(6, Math.round(n * detail));
+
 function smooth(g) { g.userData.smooth = true; return g; }
 
 export function ball(r, sx = 1, sy = 1, sz = 1) {
-  const g = new THREE.SphereGeometry(r, 20, 16);
+  const g = new THREE.SphereGeometry(r, seg(r < 0.15 ? 14 : 20), seg(r < 0.15 ? 10 : 14));
   g.scale(sx, sy, sz);
   g.computeVertexNormals();
   // Normalen direkt aus dem Ellipsoid, damit an Naht und Polen keine Risse entstehen
@@ -63,7 +68,7 @@ export function ball(r, sx = 1, sy = 1, sz = 1) {
 // Drehkörper aus [Radius, Höhe]-Paaren (Höhe aufsteigend): Gliedmaßen, Rumpf, Rohre
 export function lathe(profile, flatten = 1) {
   const pts = profile.map(([r, y]) => new THREE.Vector2(Math.max(r, 0.001), y));
-  const g = new THREE.LatheGeometry(pts, 20);
+  const g = new THREE.LatheGeometry(pts, seg(20));
   if (flatten !== 1) { g.scale(1, 1, flatten); g.computeVertexNormals(); }
   return smooth(g);
 }
@@ -76,8 +81,11 @@ export function limb(len, top, belly, end) {
 
 export function roundBox(w, h, d, r = 0.12) {
   r = Math.min(r, w / 2, h / 2, d / 2);
-  const g = new THREE.BoxGeometry(w, h, d, 12, 12, 12);
+  // Unterteilt wird nur an den Rundungen, die großen Flächen bleiben ein Stück
+  const g = new THREE.BoxGeometry(w, h, d, 5, 5, 5);
   const p = g.attributes.position, n = g.attributes.normal;
+  const edge = (x, size) => { const k = Math.round((x / size + 0.5) * 5), half = size / 2; return [-half, -half + r * 0.4, -half + r, half - r, half - r * 0.4, half][k] ?? x; };
+  for (let i = 0; i < p.count; i++) p.setXYZ(i, edge(p.getX(i), w), edge(p.getY(i), h), edge(p.getZ(i), d));
   const c = new THREE.Vector3(), v = new THREE.Vector3();
   const lim = (x, m) => Math.max(-m, Math.min(m, x));
   for (let i = 0; i < p.count; i++) {

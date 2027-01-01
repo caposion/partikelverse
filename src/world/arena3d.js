@@ -1,6 +1,9 @@
 // =========================================================================
 // EINGEFRORENES ARENA-MODUL: 34x34 Hafen-Arena, Beleuchtung, Regen & Props
 // =========================================================================
+import { bakeStatic } from './bake.js';
+import { quality } from '../quality.js';
+import { initParticles } from './particleForm.js';
 import { ARENA_HALF, state } from '../state.js';
 import { DOCK } from './terrain.js';
 import { createWeather } from './weather.js';
@@ -246,7 +249,7 @@ function harborFloor(base = '#3a4352', line = 'rgba(170,160,130,0.28)') {
 
 export function initArena3D() {
   const wrap = document.getElementById('gameCanvasWrap');
-  renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+  renderer = new THREE.WebGLRenderer({ antialias: quality.level !== 'niedrig', powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, state.deviceMode === 'mobile' ? 1.5 : 2));
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.shadowMap.enabled = true;
@@ -257,6 +260,8 @@ export function initArena3D() {
   scene = new THREE.Scene();
   scene.background = new THREE.Color(0x0b1424);
   scene.fog = new THREE.FogExp2(0x0b1424, 0.0095);
+
+  initParticles(scene);
 
   camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 0.1, 160);
   camera.position.set(0, 22, 20);
@@ -312,6 +317,7 @@ export function initArena3D() {
   scene.add(harborGroup, dockGroup, themeGroup);
   floorMat = floorMesh.material; harborMap = floorMat.map;
   buildHarbor();
+  bakeStatic(harborGroup); bakeStatic(dockGroup);
   buildGate();
   const wallMat = toon({ color: 0x3b414c });
   const moon = new THREE.Mesh(new THREE.SphereGeometry(3, 24, 18), flat(0xeaf2ff));
@@ -385,6 +391,27 @@ export function initArena3D() {
   });
 }
 
+// Grafikstufe auf Auflösung, Schatten und Lichter übertragen
+export function applyQuality(q) {
+  if (!renderer) return;
+  const at = state.deviceMode === 'mobile' ? 0 : 1, size = q.shadow[at];
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, q.pr[at]));
+  moonLight.castShadow = size > 0;
+  if (size && moonLight.shadow.mapSize.x !== size) {
+    moonLight.shadow.mapSize.setScalar(size);
+    if (moonLight.shadow.map) { moonLight.shadow.map.dispose(); moonLight.shadow.map = null; }
+  }
+  warmAccent.visible = coolAccent.visible = q.lights;
+  dynamicGroup.children.forEach(g => {
+    if (!g.userData.figure) return;
+    g.traverse(o => {
+      if (o.userData.blob) o.visible = !q.foes;
+      if (o.castShadow || o.userData.casts) { o.userData.casts = true; o.castShadow = q.foes; }
+    });
+  });
+  document.body?.classList?.toggle('lowfx', q.level === 'niedrig');
+}
+
 export function buildArenaProps(layout = null, ox = 0, oz = 0, append = false) {
   if (!append) {
     clearGroup(worldGroup);
@@ -394,8 +421,9 @@ export function buildArenaProps(layout = null, ox = 0, oz = 0, append = false) {
     state.hazards = [];
   }
   buildHazards(worldGroup, layout ? layout.hazards || [] : HARBOR_HAZARDS, ox, oz);
-  if (!layout || !layout.inside) litter(worldGroup, ox, oz, () => true);
-  else litter(worldGroup, ox, oz, layout.inside);
+  const rubble = new THREE.Group(); worldGroup.add(rubble);
+  litter(rubble, ox, oz, layout && layout.inside ? layout.inside : () => true);
+  bakeStatic(rubble);
 
   (layout ? layout.covers : [
     { x: -7.5, z: -5.5, w: 3.4, d: 1.8, h: 2.2, hp: 160, color: 0x334155 },
@@ -412,6 +440,7 @@ export function buildArenaProps(layout = null, ox = 0, oz = 0, append = false) {
     const mat = mesh.material;
     const lid = new THREE.Mesh(roundBox(cd.w + 0.08, 0.14, cd.d + 0.08, 0.06), toon({ color: new THREE.Color(tint).multiplyScalar(1.1) }));
     lid.position.y = cd.h / 2; mesh.add(outline(lid, 0.04));
+    bakeStatic(mesh);
     state.covers.push({ x: cd.x, z: cd.z, w: cd.w, d: cd.d, h: cd.h, hp: cd.hp, maxHp: cd.hp, alive: true, mesh, mat });
   });
 
@@ -470,7 +499,9 @@ export function buildArenaProps(layout = null, ox = 0, oz = 0, append = false) {
 export function updateEnvironmentAmbient(rawDt) {
   weather?.update(rawDt);
   const rp = rainGeo.attributes.position.array;
-  for (let i = 0; i < rainCount; i++) {
+  const drops = Math.round(rainCount * quality.rain);
+  rainGeo.setDrawRange(0, drops * 2);
+  for (let i = 0; i < drops; i++) {
     let y = rp[i * 6 + 1] - 20 * rawDt;
     if (y < 0) y += 16;
     rp[i * 6 + 1] = y; rp[i * 6 + 4] = y + 0.75;

@@ -1,8 +1,10 @@
+import { bake } from './bake.js';
+import { quality } from '../quality.js';
 import { buildSwarm } from './swarm.js';
 import { release, playerGroup, footRingMat, aimArrow } from './arena3d.js';
 import { state } from '../state.js';
 
-import { toon, outline, ball, lathe, limb, roundBox } from './comicStyle.js';
+import { setDetail, toon, outline, ball, lathe, limb, roundBox } from './comicStyle.js';
 import { buildHeroMesh } from './heroMesh.js';
 import { dressEnemy } from './enemySkins.js';
 
@@ -11,6 +13,7 @@ const THREE = window.THREE;
 
 export function buildCharacterMesh(evalDef, isEnemy = false, enemyType = 'breaker') {
   if (!isEnemy) return buildHeroMesh(evalDef);
+  setDetail(0.65);
   const g = new THREE.Group();
   const primary = evalDef.colorHex;
   const accent = evalDef.accentHex;
@@ -96,10 +99,26 @@ export function buildCharacterMesh(evalDef, isEnemy = false, enemyType = 'breake
   symbioseAura.position.y = 1.15;
   g.add(symbioseAura);
 
+  // Unsichtbare Hüllen gar nicht erst zeichnen; feste Teile je Arm, Bein und Rumpf verschmelzen
+  shieldMesh.visible = symbioseAura.visible = false;
+  bake(g, [legL, legR, armL, armR], enemyType, [shieldMesh, symbioseAura]);
+  addBlob(g);
+  setDetail(1);
+
   return {
     skinTitle: '', group: g, legL, legR, armL, armR, weaponGroup, weaponMesh,
     bootMat, shieldMesh, symbioseAura, torsoMat: armorMat, applyMarkVisuals: () => {}
   };
+}
+
+// Einfacher runder Fleck statt berechnetem Schatten auf schwächeren Geräten
+function addBlob(g, r = 0.62) {
+  const blob = new THREE.Mesh(new THREE.CircleGeometry(r, 18), new THREE.MeshBasicMaterial({ color: 0x05070b, transparent: true, opacity: 0.38, depthWrite: false }));
+  blob.rotation.x = -Math.PI / 2; blob.position.y = 0.035; blob.renderOrder = -1;
+  blob.userData.blob = true; blob.visible = !quality.foes;
+  g.add(blob);
+  g.userData.figure = true;
+  if (!quality.foes) g.traverse?.(o => { if (o.castShadow) { o.castShadow = false; o.userData.casts = true; } });
 }
 
 export function loadPlayerModel(evalDef) {

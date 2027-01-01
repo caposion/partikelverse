@@ -9,6 +9,9 @@ const el = id => document.getElementById(id);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const orientation = () => (window.innerHeight >= window.innerWidth ? 'portrait' : 'landscape');
 
+// Ältere Browser kennen die CSS-Eigenschaft translate nicht: dann über den Rand zentrieren
+const CENTER = !window.CSS?.supports || window.CSS.supports('translate', '1px');
+
 export const hudPrefs = { float: true };
 let saved = {}, draft = null, drag = null, back = null;
 let moved = false; // ohne eigenes Verschieben bleibt die automatische Anordnung
@@ -28,7 +31,8 @@ function store() {
 // Ein Knopf an seinem gespeicherten Platz (Mitte als Anteil des Bildschirms), sonst an seinem Standardplatz
 function place(node, pos) {
   if (!pos) { Object.assign(node.style, { position: '', left: '', top: '', margin: '', translate: '' }); return; }
-  Object.assign(node.style, { position: 'fixed', left: `${pos[0] * 100}%`, top: `${pos[1] * 100}%`, margin: '0', translate: '-50% -50%' });
+  Object.assign(node.style, { position: 'fixed', left: `${pos[0] * 100}%`, top: `${pos[1] * 100}%`, translate: '-50% -50%',
+    margin: CENTER ? '0' : `${-(node.offsetHeight || 56) / 2}px 0 0 ${-(node.offsetWidth || 56) / 2}px` });
 }
 
 export function applyHudLayout() {

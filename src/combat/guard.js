@@ -12,7 +12,7 @@ const BONUS = [0, 0.4, 0.5, 0.6], HOLD = 5; // Konter je Ladung, Haltbarkeit in 
 const SPAM = 0.45; // so lange zählt ein neu gedrückter Block nicht als perfekt
 
 // Je nach Partikelform kleiner, damit man den Gegner durch den Schild sieht
-const FINE = { metall: 0.7, wasser: 0.78, rauch: 0.6, akustik: 0.9, signal: 0.85 };
+const FINE = { puff: 0.7, drop: 0.78, pearl: 0.72, block: 0.75, bone: 0.8, disc: 0.75, crystal: 0.75, cloud: 0.6, slag: 0.7, dash: 0.85, pin: 0.8, lance: 0.8, blade: 0.8 };
 
 // Plätze im Schild: vier versetzte Reihen als Bogen vor dem Körper
 const SLOTS = [];
@@ -38,7 +38,7 @@ function build(ev) {
     m.visible = false; group.add(m);
     return m;
   };
-  rig = { ev, group, shield: SLOTS.map((_, i) => make(i, 0.9 * (FINE[(i % 3 === 2 ? ev.t2 : ev.t1).id] || 1) * (ev.tier === 'high' ? 0.8 : 1))), orbit: Array.from({ length: 9 }, (_, i) => make(i, 0.95)) };
+  rig = { ev, group, shield: SLOTS.map((_, i) => make(i, 0.9 * (FINE[formOf(ev, i).form] || 1) * (ev.tier === 'high' ? 0.8 : 1))), orbit: Array.from({ length: 9 }, (_, i) => make(i, 0.95)) };
   playerGroup.add(group);
 }
 

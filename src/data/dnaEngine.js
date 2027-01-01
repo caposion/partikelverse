@@ -21,6 +21,14 @@ export function mulberry32(a) {
   };
 }
 
+// Seltene Zustände: je Archetyp einer, nie wählbar
+export const RARE_CHANCE = 0.05;
+export const RARE_STATES = {
+  entropy: { id: 'plasma', name: 'Plasma', text: 'Deine Partikel glühen, Lichtbögen springen über' },
+  matter: { id: 'supra', name: 'Suprafluid', text: 'Deine Partikel fließen ohne Reibung an dir hoch' },
+  mind: { id: 'kondensat', name: 'Kondensat', text: 'Alle Partikel schwingen in einem einzigen Takt' }
+};
+
 export function getTier(density) {
   return density <= 35 ? 'low' : (density <= 70 ? 'mid' : 'high');
 }
@@ -97,6 +105,10 @@ export function evaluateChar(ch) {
   let bindType = tier === 'low' ? 'Gasförmig' : (tier === 'mid' ? 'Fluid' : 'Kristallin');
   if (ch.archetype === 'mind') bindType = 'Fasrig';
   if (t1.id === 'metall' && tier === 'low') bindType = 'Fluid';
+  // Ab gen 6: etwa jeder zwanzigste Charakter bekommt einen seltenen Zustand (nur Aussehen und Bewegung).
+  // Eigener Zufall, damit alle anderen Würfe unberührt bleiben
+  const rare = ch.gen >= 6 && mulberry32((ch.seed || 48291) ^ 0x5bd1e995)() < RARE_CHANCE ? RARE_STATES[ch.archetype] : null;
+  if (rare) bindType = rare.name;
 
   const markList = Object.values(zones).map(z => z.m);
   const has = m => markList.includes(m);
@@ -140,6 +152,7 @@ export function evaluateChar(ch) {
     insights.push({ type: 'ok', text: `${form.name}: ${form.text}.` });
     insights.push({ type: 'ok', text: `Archetyp ${FLAVOR[ch.archetype]}.` });
   }
+  if (rare) insights.push({ type: 'ok', text: `✦ Seltener Zustand ${rare.name}: ${rare.text}.` });
   if (special) insights.push({ type: 'ok', text: `✦ Seltene Farbe: ${special.name}.` });
   insights.push(...traitLines(ch));
   if (weg) {
@@ -178,7 +191,7 @@ export function evaluateChar(ch) {
     eigen: eigen ? eigen[0] : null,
     formName: form ? form.label : t1[tier],
     form, special,
-    bindType, quirk,
+    bindType, state: rare ? rare.id : null, rare, quirk,
     css1, css2, colorHex, accentHex, armorColor: 0x1e293b,
     hp, poolMax, regen, speed,
     has, hasForced, insights, legRoute, armRoute,

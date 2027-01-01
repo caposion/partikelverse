@@ -165,7 +165,7 @@ function frame(now) {
 export function showFigure(host, pick, bought, next = 'rank', zone = null) {
   try {
     if (!host?.prepend) return false;
-    view ??= setup();
+    view = view ?? setup();
     onPick = pick; onBuy = bought;
     if (mode !== next) { mode = next; focus = null; }
     if (mode === 'ink') focus = zone;
