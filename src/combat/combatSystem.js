@@ -6,9 +6,14 @@ import { moveFor } from '../data/moves.js';
 import { clampInside, outside } from '../world/bounds.js';
 import { updateStory, spawnSpots, stageAt, areaXp, areaAt, nextDirName, isBossArea, record } from '../world/story.js';
 import { save, change, die, killValue, saveRun, wakeMarks } from '../progress.js';
-import { areaStory, twistStory, noteStory, hideStory, clearSmallStory } from '../ui/storyUi.js';
-import { bossName } from '../data/storyData.js';
+import { areaStory, twistStory, kalStory, endStory, noteStory, hideStory, clearSmallStory } from '../ui/storyUi.js';
+import { bossName, bossKind, deepRule } from '../data/storyData.js';
+import { learnArea, markHabits, learned, adaptPack, describe, DEEP_FROM } from './adapt.js';
+import { addRule, removeRule } from './deepRules.js';
 import { makeWarden, removeWarden, armored, ARMOR } from './bossWarden.js';
+import { makeNachhall, removeNachhall, nachhallModel } from './bossEcho.js';
+import { TROPHIES, unlockTrophy, unlockDeep } from '../data/trophies.js';
+import { BOSS_CTL } from './bosses.js';
 import { buildCamp, updateCamp } from '../world/camp.js';
 import { updateFragments } from '../world/fragments.js';
 import { updateHazards, touchHazard } from '../world/hazards.js';
@@ -34,6 +39,8 @@ import { openUp, takeCombo, updateCombo } from './combo.js';
 import { noteAttack, noteHurt } from './report.js';
 import { resetWege, updateWege, onParry, onSwing, onConstructReturn, wegeRange } from './wege.js';
 import { groundY, applyHeight, coverTop } from '../world/terrain.js';
+import { ranked, updateRanks, resetRanks, parriesBehind, headParry } from './rankMoves.js';
+import { rankOf, signAt } from '../data/ranks.js';
 import { strike as strikeArm, blockFactor, armMark, isForged } from './strikeMarks.js';
 import { legsMark, ROUTES, legsType, armType, legRoute, armRoute, updateRouting, resetRouting, inSmoke, smokeWall, pullTo } from './routing.js';
 import { initEnemyAI, updateEnemyAI, updateIcons, resolveHit, stun } from './ai.js';
@@ -123,8 +130,9 @@ export function resetDynamicEntities() {
   state.player.pool = state.player.maxPool;
   state.tetherLines.forEach(l => { scene.remove(l); l.geometry.dispose(); }); state.tetherLines = [];
   state.story = null;
+  state.learned = null;
   state.fcts.forEach(f => f.el.remove()); state.fcts = []; state.effects = [];
-  resetRouting();
+  resetRouting(); resetRanks();
   state.gateOpen = false;
   state.dmgEvents = []; state.lastHitVal = 0;
 }
@@ -219,7 +227,7 @@ export function triggerTransformer(tf, isMind = false) {
   }
 }
 
-export function createEnemy(type, x, z, isEcho = false, customHp = null, small = false) {
+export function createEnemy(type, x, z, isEcho = false, customHp = null, small = false, look = null) {
   const cfg = {
     dummy:      { hp: 500, spd: 0,   col: 0x64748b, acc: 0x94a3b8, dmg: 0,  cd: 99,  shield: false },
     armorDummy: { hp: 500, spd: 0,   col: 0x38bdf8, acc: 0x7dd3fc, dmg: 0,  cd: 99,  shield: true },
@@ -230,7 +238,7 @@ export function createEnemy(type, x, z, isEcho = false, customHp = null, small =
   }[type];
 
   const maxHp = customHp || (isEcho ? 60 : cfg.hp);
-  const model = buildCharacterMesh({ colorHex: cfg.col, accentHex: cfg.acc, armorColor: isEcho ? 0x3b0764 : 0x1f2937 }, true, type);
+  const model = look ? look() : buildCharacterMesh({ colorHex: cfg.col, accentHex: cfg.acc, armorColor: isEcho ? 0x3b0764 : 0x1f2937 }, true, type);
   if (isEcho) {
     model.group.traverse(o => { if (o.material) { o.material = o.material.clone(); o.material.transparent = true; o.material.opacity = 0.55; } });
   }
@@ -268,21 +276,42 @@ export function createEnemy(type, x, z, isEcho = false, customHp = null, small =
 }
 
 // Story: die Gegnergruppe eines Gebiets
-function spawnPack(area, pack) {
+function spawnPack(area, basePack) {
+  const n = area.i + 1;
+  // Ab den Tiefen Zonen stellen sich die Gegner auf dich ein
+  state.learned = learned(n);
+  markHabits();
+  const pack = adaptPack(basePack, state.learned);
   const kinds = [];
   const add = (n = 0, ...args) => { for (let i = 0; i < n; i++) kinds.push(args); };
-  add(pack.boss, 'boss', pack.bossHp); add(pack.breaker, 'breaker', 180); add(pack.ghost, 'ghost', 120);
-  add(pack.small, 'breaker', 55, true); add(pack.spit, 'fluid', 45, true);
+  add(pack.boss, 'boss', pack.bossHp);
+  const kind = pack.boss ? bossKind(n) : 0;
+  const spec = BOSS_CTL[kind] || null;
+  // Riegel und Siegel kämpfen ohne Begleiter
+  if (!spec?.solo) {
+    add(pack.breaker, 'breaker', 180); add(pack.ghost, 'ghost', 120);
+    add(pack.small, 'breaker', 55, true); add(pack.spit, 'fluid', 45, true);
+  }
   spawnSpots(area, kinds.length).forEach(([x, z], i) => {
     const [type, hp, small] = kinds[i];
-    const en = createEnemy(type, x, z, false, Math.round(type === 'boss' ? hp : hp * pack.hpScale), small);
+    const nachhall = type === 'boss' && kind === 10;
+    const en = createEnemy(type, x, z, false, Math.round(type === 'boss' ? hp : hp * pack.hpScale), small, nachhall ? nachhallModel : type === 'boss' && spec ? spec.look : null);
     en.dmg *= pack.dmgScale;
     // Beim Betreten erst orientieren: die ersten Angriffe kommen mit etwas Abstand
     en.atkTimer = 3 + Math.random() * 2.5;
-    if (type === 'boss' && area.i === 4) makeWarden(en);
+    if (type === 'boss' && kind === 5) makeWarden(en);
+    if (nachhall) makeNachhall(en);
+    if (type === 'boss' && spec) {
+      en.ctl = spec;
+      spec.make(en, area, {
+        breakCover: c => damageCover(c, 99999),
+        spawn: (t, sx, sz, shp, look) => { const a = createEnemy(t, sx, sz, false, shp, false, look); a.dmg *= pack.dmgScale; return a; }
+      });
+    }
+    if (type === 'boss' && deepRule(n)) addRule(en, deepRule(n));
     spawnBurst(x, 1, z, 0xf43f5e, 6, 3, 0.4, 2);
   });
-  const n = area.i + 1;
+  if (state.learned && describe(state.learned)) setTimeout(() => showToast(describe(state.learned || {})), 2600);
   if (n === 1) showToast('Das Zeichen zeigt die Schwäche: ◆ Kern · ● Balance · ◯ Überzug');
   areaStory(n, !!pack.boss, state.enemies.length);
 }
@@ -292,6 +321,7 @@ function storyCleared(n) {
   state.projectiles.forEach(p => dynamicGroup.remove(p.mesh)); state.projectiles = [];
   state.wave = n + 1;
   record(n + 1);
+  learnArea();
   const s = state.story;
   s.streak += areaXp(n, s.far);
   s.far = Math.max(s.far, n);
@@ -332,6 +362,14 @@ function storyCleared(n) {
     if (stage >= 3) openPragungModal(false, null);
   }
   if (n === 15) twistStory();
+  if (n === 10) kalStory();
+  if (n === 30) endStory();
+  // Trophäe des Bosses: ab jetzt im Editor wählbar
+  const won = Object.keys(TROPHIES).find(id => TROPHIES[id].area === n);
+  if (won && unlockTrophy(won)) setTimeout(() => showToast(`Trophäe: ${TROPHIES[won].name} · im Editor wählbar`), 5200);
+  // Tiefe Zonen: jeder Boss gibt das nächste Sammelteil
+  const found = boss && n >= DEEP_FROM ? unlockDeep() : null;
+  if (found) setTimeout(() => showToast(`Sammelteil aus der Tiefe: ${TROPHIES[found].name}`), 5200);
   if (boss) saveRun();
 }
 
@@ -351,7 +389,7 @@ function rewardStance(en) {
   const { player } = state;
   if (en.rewardSwing === player.swingId) return;
   en.rewardSwing = player.swingId;
-  const mote = state.motes.find(m => !m.recall && Math.hypot(m.x - en.x, m.z - en.z) < 6);
+  const mote = state.motes.find(m => !m.recall && !m.held && Math.hypot(m.x - en.x, m.z - en.z) < 6);
   if (mote) Object.assign(mote, { recall: true, speed: 3, accel: 18, wait: 0 });
 }
 
@@ -414,6 +452,12 @@ export function damageEnemy(en, dmg, kind = 'normal', kbX = 0, kbZ = 0, isBonus 
     if (!(en.armorT > performance.now())) { en.armorT = performance.now() + 4000; spawnFct('Lock ihn gegen eine Wand!', en.x, 3.6, en.z, '#9fd8ff', 14); }
   }
 
+  if (en.ctl?.filter && !ENVIRONMENT.includes(bonusLabel)) {
+    const [left, why] = en.ctl.filter(en, finalDmg);
+    if (left < finalDmg) { bonus = false; if (why) label = why; }
+    finalDmg = left;
+  }
+
   if (isWeakTarget(en) && !ignoreWeak && !ENVIRONMENT.includes(bonusLabel)) {
     const m = weakMult(en, player.stance);
     finalDmg *= m;
@@ -453,7 +497,7 @@ export function damageEnemy(en, dmg, kind = 'normal', kbX = 0, kbZ = 0, isBonus 
   spawnBurst(en.x, 1.2, en.z, en.isEcho ? 0xc084fc : 0xf43f5e, 6, 4.5, 0.28);
 
   // Eisen-Richtmeister: zweimal eine Schild-Phase
-  if (en.type === 'boss' && !en.warden && en.hp > 0 && !en.dome && (en.phases || 0) < 2 && en.hp <= en.maxHp * (0.66 - (en.phases || 0) * 0.33)) raiseDome(en);
+  if (en.type === 'boss' && !en.warden && !en.nach && !en.ctl && en.hp > 0 && !en.dome && (en.phases || 0) < 2 && en.hp <= en.maxHp * (0.66 - (en.phases || 0) * 0.33)) raiseDome(en);
 
   // Halb besiegt ruft der Wächter Verstärkung
   if (en.warden && !en.called && en.hp > 0 && en.hp <= en.maxHp * 0.5 && state.story) {
@@ -464,6 +508,9 @@ export function damageEnemy(en, dmg, kind = 'normal', kbX = 0, kbZ = 0, isBonus 
 
   if (en.hp <= 0) {
     if (en.warden) removeWarden(en);
+    if (en.nach) removeNachhall(en);
+    en.ctl?.remove(en);
+    if (en.extra) removeRule(en);
     player.stats.kills++;
     onKill(en);
     if (state.story) state.story.res += killValue(en, state.story.area);
@@ -710,7 +757,8 @@ export function damagePlayer(dmg, skipParry = false, source = null, unblockable 
   const front = source && ((source.x - player.x) * Math.sin(player.angle) + (source.z - player.z) * Math.cos(player.angle)) > 0;
   const perfect = player.blocking && front && player.blockAge < 0.25 * player.mods.blockMult;
   const stanceParry = !skipParry && player.parryWindow > 0 && player.stance === 0;
-  if (!unblockable && (perfect || stanceParry)) {
+  const guarded = front || (source && parriesBehind() && player.blocking && player.blockAge < 0.25 * player.mods.blockMult);
+  if (!unblockable && (perfect || stanceParry || (guarded && !front))) {
     player.stats.parries++; player.parryWindow = 0; note('parry');
     player.pool = Math.min(poolCap(), player.pool + player.mods.parryBonus);
     player.poolDelay = 0;
@@ -723,6 +771,7 @@ export function damagePlayer(dmg, skipParry = false, source = null, unblockable 
     if (source && source.ai) { stun(source, 1.6); source.openT = 4; }
     onParry();
     onParried(routeApi());
+    headParry();
     return 'parry';
   }
   if (blockHit()) return 'hit';
@@ -793,6 +842,7 @@ export function doLmbAttack(heavy = false) {
   let paid = spend((heavy ? 22 : 9 * player.mods.lightCost) * thrift * st.cost * move.cost * pureArm, reachX, reachZ);
   if (!paid && heavy) { heavy = false; paid = spend(9 * player.mods.lightCost * thrift * st.cost * move.cost * pureArm, reachX, reachZ); }
   noteAttack(player.stance);
+  note(`s${player.stance}`);
   player.combo = !heavy && player.comboTimer > 0 ? (player.combo % 3) + 1 : 1;
   player.comboTimer = 1.1;
   player.swingId++;
@@ -933,6 +983,8 @@ export function doLmbAttack(heavy = false) {
   }
 
   if (arm) strikeEffects(arm, { hits: hitEnemies, finisher, dmg: baseDmg, dirX, dirZ, color: currentEval.colorHex });
+  // Der Rang des Schlagarms entlädt sich mit dem dritten oder einem schweren Treffer
+  if ((heavy || finisher) && hitEnemies.length) ranked('rightArm', routeApi(), hitEnemies);
 
   if (!arm && player.runMarks.arms === 'lichtenberg' && hitEnemies.length > 0) {
     const src = hitEnemies[0];
@@ -1018,6 +1070,8 @@ export function doLmbAttack(heavy = false) {
     }
   });
   const tips = [1.2, 2.4, ...(beam ? [beamLen * 0.6, beamLen] : [baseRange])];
+  // Waben-Auge +3: ein schwerer Schlag zündet Fässer weit voraus
+  if (heavy && signAt('head')?.sign === 'wabe' && rankOf('head') >= 3) for (let l = 4; l <= 12; l += 1.2) tips.push(l);
   strikeHazards(tips.map(l => [player.x + dirX * l, player.z + dirZ * l]), baseDmg, pure ? 'physical' : attackElem());
   state.transformers.forEach(tf => {
     if (probes.some(l => Math.hypot(tf.x - (player.x + dirX * l), tf.z - (player.z + dirZ * l)) < 2.3)) {
@@ -1282,7 +1336,7 @@ export function doDash() {
   if (player.mods.vulnAfterDash) player.postDashVuln = 0.75;
   player.model.bootMat.opacity = 0.95;
   player.legT = 0.55;
-  legRoute(type, mx, mz, routeApi());
+  legRoute(type, mx, mz, ranked('legs', routeApi()));
   if (legsMark()) discover('legs', legsMark(), ROUTES[type].leg[0]);
   spawnBurst(player.x, 0.2, player.z, currentEval.colorHex, 9, 4, 0.3, 1.0);
 }
@@ -1301,7 +1355,7 @@ export function doArm(side = 'rightArm') {
   player[cd] = 3.0;
   player.aimLock = 0.45;
   player.swingAnim = 'slash'; player.swingMax = player.swing = 0.42; player.swingDir = side === 'leftArm' ? -1 : 1; player.swingHeavy = false; player.swingId++;
-  armRoute(type, routeApi(), strong);
+  armRoute(type, ranked(side, routeApi()), strong);
   if (side === 'leftArm' && type.startsWith('h_')) discover('arm', type.split('_')[1], ROUTES[type].arm[0]);
 }
 
@@ -1462,6 +1516,7 @@ export function updateCombatStep(dt) {
   applyHeight(player, dt, player.leapT > 0 || player.glideT > 0);
 
   playerGroup.position.set(player.x, player.h, player.z);
+  updateRanks(dt);
   updateRouting(dt, routeApi());
   updateMotes(dt);
   playerGroup.rotation.y = player.angle;

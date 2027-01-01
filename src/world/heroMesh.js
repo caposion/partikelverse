@@ -103,6 +103,7 @@ function buildSkeleton(body, shape) {
 
 export function buildHeroMesh(evalDef) {
   const ch = evalDef.raw || {};
+  const age = ch.age ?? 30;
   const look = generateSkin(evalDef), a = appearanceOf(ch, look);
   const female = a.body === 'f';
   const { body, z, head } = baseData(female ? 'f' : 'm');
@@ -151,6 +152,8 @@ export function buildHeroMesh(evalDef) {
     stepPose(current, targetPose(s, memory, dt), dt, s.swing >= 0);
     for (const k in joints) joints[k].rotation.set(current[k][0], current[k][1], current[k][2]);
     joints.hips.position.y = hipsY + current.hips[3];
+    // Ab Mitte 50 leicht gebeugt
+    if (age > 54) { joints.spine.rotation.x += (age - 54) * 0.009; joints.head.rotation.x -= (age - 54) * 0.006; }
   }
   animate(performance.now());
   mesh.onBeforeRender = () => animate(performance.now());
@@ -166,7 +169,9 @@ export function buildHeroMesh(evalDef) {
 
   // --- Haare, Brauen, Bart -------------------------------------------
   const scalp = onBone('Head', [0, 0, 0]);
-  const hairColor = new THREE.Color(a.hairColor);
+  // Alter: ab Ende 30 wird das Haar grau, auch eine selbst gewählte Farbe
+  const grey = Math.max(0, Math.min(1, (age - 38) / 26));
+  const hairColor = new THREE.Color(a.hairColor).lerp(new THREE.Color(0xd9d5d0), grey * 0.92);
   function strands(data, color) {
     if (!data.idx.length) return;
     const src = new THREE.BufferGeometry();
@@ -206,6 +211,14 @@ export function buildHeroMesh(evalDef) {
   };
   if (PAINT[a.paint]) paintStripes(PAINT[a.paint], a.paintColor, 0.0022);
   if (SCRATCH[a.scratch]) paintStripes(SCRATCH[a.scratch], 0x6e2b26, 0.0062);
+  // Falten: Stirn und Augenwinkel ab 42, Mundfalten ab 50, eine dritte Stirnfalte ab 60
+  const both = lines => [...lines, ...lines.map(mirror)];
+  const wrinkles = [
+    ...(age >= 42 ? [[[-0.5, 1.674, 0.0004], [0, 1.678, 0.0016], [0.5, 1.674, 0.0004]], ...both([[[0.66, 1.634, 0.0012], [0.86, 1.642, 0.0003]], [[0.66, 1.627, 0.0012], [0.85, 1.62, 0.0003]]])] : []),
+    ...(age >= 50 ? [[[-0.4, 1.687, 0.0003], [0, 1.69, 0.0014], [0.4, 1.687, 0.0003]], ...both([[[0.24, 1.597, 0.0004], [0.34, 1.578, 0.0015], [0.38, 1.558, 0.0004]], [[0.28, 1.615, 0.0003], [0.44, 1.61, 0.0012], [0.58, 1.615, 0.0003]]])] : []),
+    ...(age >= 60 ? [[[-0.35, 1.662, 0.0003], [0, 1.665, 0.0013], [0.35, 1.662, 0.0003]]] : [])
+  ];
+  if (wrinkles.length) paintStripes(wrinkles, new THREE.Color(a.skin).multiplyScalar(age >= 55 ? 0.5 : 0.62), 0.0034);
   const eyes = buildEyes(head);
   strands(eyes.white, new THREE.Color(0xf4efe9));
   const iris = a.eyeColor ? new THREE.Color(a.eyeColor) : new THREE.Color(look.eyes).lerp(new THREE.Color(primary), 0.35);
@@ -254,9 +267,27 @@ export function buildHeroMesh(evalDef) {
       wear(v => Math.min(onHead(v), 0.007 - Math.abs(v.y - 1.64), Math.abs(v.x) - 0.055, v.z + 0.02), 0.014, 0x22202a, false);
     }
     if (a.head === 'mask') wear(v => Math.min(onHead(v), 1.607 - v.y, v.y - 1.522, v.z + 0.005), 0.012, fabric);
+    if (a.head === 'echo' || a.head === 'tiefenvisier') {
+      // Echo-Visier (Trophäe): leuchtendes Band mit zwei Zacken an den Schläfen; das Tiefen-Visier in Violett
+      const deep = a.head === 'tiefenvisier';
+      wear(v => Math.min(onHead(v), 0.015 - Math.abs(v.y - 1.634), v.z + 0.02), 0.017, deep ? 0x2e1452 : 0x14465c, false);
+      wear(v => Math.min(onHead(v), 0.006 - Math.abs(v.y - 1.634), v.z - 0.02), 0.021, deep ? 0xd8b4fe : 0x9ff4ff, false);
+      [-1, 1].forEach(s => {
+        const fin = part(gear, new THREE.ConeGeometry(0.03, 0.17, 4), flat(deep ? 0xc084fc : 0x67e8f9, 0.9), s * 0.245, 0.06, -0.03, 0.012);
+        fin.rotation.set(-0.9, 0, -s * 0.25);
+      });
+    }
     if (a.head === 'headphones') {
       part(gear, new THREE.TorusGeometry(0.255, 0.028, 10, 32, Math.PI), dark, 0, 0.03, -0.02, 0);
       [-1, 1].forEach(s => part(gear, ball(0.09, 0.6, 1.1, 1), leather, s * 0.25, -0.01, -0.01, 0.022));
+    }
+    if (a.head === 'asche') {
+      // Aschekapuze (Trophäe): dunkle Kapuze mit glimmendem Rand
+      const k = n => Math.min(1, Math.max(0, n));
+      const hood = v => Math.min(v.y - (1.445 - Math.max(0, -v.z) * 0.5), v.arm < 0.4 ? 1 : -1, Math.max(0.03 - v.z, v.y - 1.69, Math.abs(v.x) - 0.072));
+      const lift = v => 0.032 + 0.05 * k(-v.z / 0.11) * k((v.y - 1.52) / 0.12) + 0.014 * k((v.y - 1.68) / 0.07);
+      wear(hood, lift, 0x2b2624, false);
+      wear(v => Math.min(hood(v), 0.013 - hood(v), v.y - 1.52, v.z + 0.02), v => lift(v) + 0.005, 0xff7a1f, false);
     }
     if (a.head === 'hood') {
       // Kapuze: fällt weit um den Kopf und auf die Schultern, das Gesicht bleibt frei
@@ -266,26 +297,43 @@ export function buildHeroMesh(evalDef) {
     }
   }
 
-  // Umhang: oben schmal an den Schultern, legt sich um den Rücken, unten ausgefranst
-  function addCape(top, bottom, length) {
-    const sheet = new THREE.PlaneGeometry(1, 1, 12, 16), p = sheet.attributes.position;
+  // Umhang: liegt außen auf dem gemessenen Rücken (mit Mantel) und weht beim Laufen nach hinten
+  function addCape(color = tint(fabric, 0x000000, 0.2), trim = null) {
+    const p3 = geo.attributes.position.array, TOP = 1.43, LENGTH = 0.86, ROWS = 16;
+    const back = y => {
+      let z = -0.09;
+      for (let i = 0; i < p3.length / 3; i++) if (z0(i, y)) z = Math.min(z, p3[i * 3 + 2]);
+      // Mantelschöße stehen weiter ab als der Körper
+      if (a.outfit === 'coat' && y > 0.48 && y < 1.06) z = Math.min(z, -0.012 - (0.36 - 0.115 * (y - 0.48) / 0.58) * 0.471 * a.waist);
+      return z;
+    };
+    const z0 = (i, y) => Math.abs(p3[i * 3 + 1] - y) < 0.035 && Math.abs(p3[i * 3]) < 0.24 && z.arm[i] < 0.5;
+    // Stoff hängt: weiter unten kommt er dem Körper nicht wieder näher
+    const hang = [];
+    for (let j = 0; j <= ROWS; j++) hang.push(Math.min(j ? hang[j - 1] : 0, back(TOP - j / ROWS * LENGTH) - 0.055));
+
+    const sheet = new THREE.PlaneGeometry(1, 1, 12, ROWS), p = sheet.attributes.position;
     const col = [], row = [];
-    for (let i = 0; i < p.count; i++) { col.push(p.getX(i) * 2); row.push(0.5 - p.getY(i)); }
+    for (let i = 0; i < p.count; i++) { col.push(p.getX(i) * 2); row.push(Math.round((0.5 - p.getY(i)) * ROWS)); }
     const place = t => {
+      const run = Math.min(1, anim.speed / 4);
       for (let i = 0; i < p.count; i++) {
-        const u = col[i], d = row[i], half = (top + (bottom - top) * d) / 2;
-        const fray = d > 0.99 ? Math.abs(Math.sin(u * 11)) * 0.09 : 0;
-        const wave = Math.sin(t - d * 5 + u * 3) * 0.045 * d;
-        p.setXYZ(i, u * half, -d * (length - fray), u * u * 0.11 * (1 - d * 0.5) - d * 0.13 + wave + Math.sin(u * 8) * 0.028 * d);
+        const u = col[i], d = row[i] / ROWS, half = (0.34 + 0.22 * d) / 2;
+        const fray = d > 0.99 ? Math.abs(Math.sin(u * 11)) * 0.06 : 0;
+        // Falten und Wellen gehen nur nach außen, nie in den Körper
+        const out = (1 + Math.sin(u * 8)) * 0.016 * d + (1 + Math.sin(t - d * 5 + u * 3)) * (0.014 + 0.03 * run) * d + run * 0.34 * d * d;
+        p.setXYZ(i, u * half, TOP - d * (LENGTH - fray) + run * 0.12 * d * d, hang[row[i]] + u * u * 0.035 * (1 - d) - out);
       }
       p.needsUpdate = true;
       sheet.computeVertexNormals();
     };
     place(0);
-    const m = part(torso, sheet, toon({ color: tint(fabric, 0x000000, 0.2), side: THREE.DoubleSide }), 0, 1.8, -0.26, 0);
+    const m = part(onBone('Spine02', [0, 0, 0]), sheet, toon({ color, side: THREE.DoubleSide }), 0, 0, 0, 0);
+    m.frustumCulled = false;
     m.onBeforeRender = () => place(performance.now() * 0.004);
-    // Schulterkragen verbindet den Stoff mit dem Körper
-    wear(v => Math.min(v.y - (1.41 + Math.max(0, v.z) * 1.1), 1.52 - v.y, v.arm < 0.6 ? 1 : -1), 0.026, tint(fabric, 0x000000, 0.2));
+    // Schulterkragen über allen Kleidungsschichten verbindet den Stoff mit dem Körper
+    wear(v => Math.min(v.y - (1.385 + Math.max(0, v.z) * 1.3), 1.52 - v.y, v.arm < 0.6 ? 1 : -1), 0.052, color);
+    if (trim) wear(v => Math.min(v.y - (1.385 + Math.max(0, v.z) * 1.3), 1.415 + Math.max(0, v.z) * 1.3 - v.y, v.arm < 0.6 ? 1 : -1, 0.12 - Math.abs(v.x)), 0.058, trim, false);
   }
 
   function addOutfit() {
@@ -356,11 +404,38 @@ export function buildHeroMesh(evalDef) {
       wear(v => Math.min(v.arm < 0.4 ? 1 : -1, v.y - (1.385 + Math.abs(v.x) * 0.9 + Math.max(0, -v.z) * 0.9), 1.54 - v.y), 0.03, tint(a.topColor, look.accent, 0.55));
       wear(v => Math.min(v.arm < 0.4 ? 1 : -1, v.y - 1.485, 1.532 - v.y), 0.044, tint(a.topColor, look.accent, 0.45));
     }
-    if (has('cape')) addCape(0.6, 0.98, 1.2);
+    if (has('cape')) addCape();
+    // Truppmantel (Trophäe): der rote Mantel von Trupp Sieben
+    if (has('mantel')) addCape(0x8f2d2d, 0xd9a017);
+    if (has('nachtmantel')) addCape(0x2e1452);
+    if (has('riegel')) {
+      // Riegelkern (Trophäe): Kern in einem Rahmen auf dem Rücken
+      part(torso, roundBox(0.3, 0.3, 0.09, 0.03), toon({ color: 0x39424f }), 0, 1.54, -0.27, 0.018);
+      [1.45, 1.63].forEach(y => part(torso, roundBox(0.34, 0.035, 0.11, 0.01), toon({ color: 0xd9a017 }), 0, y, -0.275, 0.01));
+      part(torso, ball(0.075), flat(0x67e8f9), 0, 1.54, -0.33, 0);
+      wear(v => Math.min(torsoOnly(v), 0.018 - Math.abs(Math.abs(v.x) - 0.105), v.y - 1.2, 1.5 - v.y), 0.021, hide);
+    }
+    if (has('kranz')) {
+      // Siegelkranz (Trophäe): Ring aus Splittern hinter dem Kopf
+      const halo = new THREE.Group(); halo.position.set(0, 0.12, -0.3); gear.add(halo);
+      const mat = flat(0xdbe3ee);
+      const ringMesh = part(halo, new THREE.TorusGeometry(0.36, 0.022, 8, 40), mat, 0, 0, 0, 0.008);
+      for (let i = 0; i < 6; i++) part(halo, new THREE.OctahedronGeometry(0.055), flat([0xdbe3ee, 0x22d3ee, 0xf97316][i % 3]), Math.cos(i * 1.047) * 0.36, Math.sin(i * 1.047) * 0.36, 0, 0.008);
+      ringMesh.onBeforeRender = () => { halo.rotation.z = performance.now() * 0.0005; };
+    }
     if (has('pauldrons')) {
       const cap = (v, to) => Math.min(Math.abs(v.x) - 0.13, v.y - 1.33, (to - v.t) * ARM);
       wear(v => cap(v, 0.26), 0.022, hide);
       wear(v => cap(v, 0.15), 0.036, a.outfit === 'armor' ? tint(steel, look.accent, 0.25) : steel);
+    }
+    if (has('schleuse') || has('glutplatten')) {
+      // Schleusenplatten (Trophäe): schwere Schulterpanzer mit Warnstreifen; Glutplatten in Rot
+      const ember = has('glutplatten'), stripe = ember ? 0xff7a1f : 0xc99a2e;
+      const cap = (v, from, to) => Math.min(Math.abs(v.x) - 0.12, v.y - 1.31, (to - v.t) * ARM, (v.t - from) * ARM);
+      wear(v => cap(v, -1, 0.3), 0.028, ember ? 0x3b1512 : 0x3a3c42);
+      wear(v => cap(v, -1, 0.19), 0.05, ember ? 0x5c2018 : 0x4a4d55);
+      wear(v => cap(v, 0.07, 0.12), 0.056, stripe, false);
+      wear(v => cap(v, 0.23, 0.27), 0.034, stripe, false);
     }
     if (has('tank')) [-1, 1].forEach(s => {
       part(torso, lathe([[0, -0.24], [0.08, -0.2], [0.08, 0.17], [0.038, 0.23], [0, 0.24]]), metal, s * 0.095, 1.5, -0.28);

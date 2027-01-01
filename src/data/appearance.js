@@ -10,6 +10,16 @@ export const HEADGEAR = [['ohne', 'Ohne'], ['headband', 'Stirnband'], ['goggles'
 
 export const OUTFITS = [['vest', 'Weste'], ['suit', 'Einsatzanzug'], ['jacket', 'Jacke'], ['coat', 'Mantel'], ['parka', 'Parka'], ['armor', 'Panzer'], ['harness', 'Gurtzeug']];
 export const ACCESSORIES = [['scarf', 'Schal'], ['cape', 'Umhang'], ['pauldrons', 'Schulterplatten'], ['bracers', 'Armschienen'], ['knees', 'Knieschützer'], ['bandolier', 'Schultergurt'], ['backpack', 'Rucksack'], ['tank', 'Tanks'], ['gears', 'Zahnräder']];
+// Auf dem Rücken ist nur für eins davon Platz, sonst stecken die Teile ineinander
+export const BACK_ITEMS = ['cape', 'backpack', 'tank', 'gears', 'riegel', 'mantel', 'nachtmantel'];
+const SLOTS = [BACK_ITEMS, ['pauldrons', 'schleuse', 'glutplatten']]; // Rücken, Schultern
+export function oneOnBack(acc) {
+  return SLOTS.reduce((list, slot) => {
+    const last = [...list].reverse().find(id => slot.includes(id));
+    return list.filter(id => !slot.includes(id) || id === last);
+  }, acc);
+}
+
 export const PATTERNS = [['ohne', 'Glatt'], ['abnutzung', 'Abgenutzt'], ['flicken', 'Flicken'], ['streifen', 'Streifen'], ['tarn', 'Tarnmuster'], ['zweifarbig', 'Zweifarbig']];
 export const BROWS = [['normal', 'Normal'], ['dick', 'Kräftig'], ['duenn', 'Schmal'], ['ohne', 'Ohne']];
 export const SCRATCHES = [['ohne', 'Ohne'], ['wange', 'Wange'], ['auge', 'Übers Auge'], ['nase', 'Nasenrücken']];
@@ -36,4 +46,8 @@ export function defaultAppearance(ch, look) {
   };
 }
 
-export const appearanceOf = (ch, look) => ({ ...defaultAppearance(ch, look), ...(ch.appearance || {}) });
+// Die Körperform wird bei der Erschaffung festgelegt (ch.body) und bleibt
+export function appearanceOf(ch, look) {
+  const a = { ...defaultAppearance(ch, look), ...(ch.appearance || {}) };
+  return { ...a, body: ch.body || a.body, acc: oneOnBack(a.acc) };
+}

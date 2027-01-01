@@ -34,7 +34,7 @@ export function armored(en) {
 }
 
 // Auch die offenen Durchgänge zählen als Wand: er bleibt in seiner Arena
-function beyond(x, z, r) {
+export function beyond(x, z, r) {
   const s = state.story, area = s && areaAt(s, s.area);
   return outside(x, z, r) || (!!area && !area.layout.inside(x - area.cx, z - area.cz, r));
 }

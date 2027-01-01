@@ -28,7 +28,7 @@ function drop(total, x, z) {
   for (let k = 0; k < n; k++) {
     const amount = total / n, [tx, tz] = restSpot(x, z);
     // Kleinstmengen und volles Feld: auf einen vorhandenen Haufen legen, statt neue zu zeigen
-    const loose = state.motes.filter(m => !m.recall);
+    const loose = state.motes.filter(m => !m.recall && !m.held);
     const near = loose.find(m => Math.hypot(m.tx - tx, m.tz - tz) < 0.6)
       || ((amount < 2 || state.motes.length >= LIMIT) && loose.length
         ? loose.reduce((a, b) => (Math.hypot(a.tx - tx, a.tz - tz) < Math.hypot(b.tx - tx, b.tz - tz) ? a : b)) : null);
@@ -49,7 +49,7 @@ export function flingMotes(total, targets, { dur = 0.24, lift = 0.15 } = {}) {
     clampInside(spot, 0.9);
     let { x: tx, z: tz } = spot;
     for (let i = 0; i < 16 && blocked(tx, tz); i++) { tx += (p.x - tx) * 0.12; tz += (p.z - tz) * 0.12; }
-    const loose = state.motes.filter(m => !m.recall);
+    const loose = state.motes.filter(m => !m.recall && !m.held);
     if (state.motes.length >= LIMIT && loose.length) {
       loose.reduce((a, b) => (Math.hypot(a.tx - tx, a.tz - tz) < Math.hypot(b.tx - tx, b.tz - tz) ? a : b)).amount += amount;
       continue;
@@ -74,7 +74,7 @@ export function recallMotes() {
   const p = state.player, missing = p.maxPool - boundParticles() - p.pool - fieldParticles();
   if (missing > 0.001) drop(missing, p.useX ?? p.x, p.useZ ?? p.z);
   // Nacheinander abheben und langsam anziehen, damit man den Rückstrom sieht
-  state.motes.forEach((m, i) => { if (!m.recall) { m.recall = true; m.speed = 1.5; m.accel = 11; m.wait = i * 0.07 + Math.random() * 0.08; } });
+  state.motes.forEach((m, i) => { if (!m.recall && !m.held) { m.recall = true; m.speed = 1.5; m.accel = 11; m.wait = i * 0.07 + Math.random() * 0.08; } });
   return state.motes.length;
 }
 
@@ -87,6 +87,7 @@ export function updateMotes(dt) {
     let extra = -missing;
     for (let i = state.motes.length - 1; i >= 0 && extra > 0; i--) {
       const m = state.motes[i], cut = Math.min(extra, m.amount);
+      if (m.held) continue;
       m.amount -= cut; extra -= cut;
       if (m.amount <= 0.5 && state.motes.length) { p.pool = Math.min(poolCap(), p.pool + Math.max(0, m.amount)); dynamicGroup.remove(m.mesh); state.motes.splice(i, 1); }
     }
@@ -95,6 +96,13 @@ export function updateMotes(dt) {
   for (let i = state.motes.length - 1; i >= 0; i--) {
     const m = state.motes[i];
     m.t += dt;
+    // Gestohlen: kreist um den, der sie hält
+    if (m.held) {
+      const a = m.t * 2.2 + i;
+      m.x = m.held.x + Math.sin(a) * 1.7; m.z = m.held.z + Math.cos(a) * 1.7;
+      m.mesh.position.set(m.x, 1.5 + Math.sin(a * 2) * 0.2, m.z);
+      continue;
+    }
     const dx = p.x - m.x, dz = p.z - m.z, d = Math.hypot(dx, dz);
     if (!m.recall && m.t > m.dur + 0.35 && d < radius) { m.recall = true; m.speed = 3; m.accel = 18; m.wait = 0; }
     if (m.recall) {

@@ -10,7 +10,8 @@ import {
 import { evaluateChar } from '../data/dnaEngine.js';
 import { loadPlayerModel } from '../world/characterMesh.js';
 import { HAIR_STYLES, BEARD_STYLES } from '../world/hair.js';
-import { HEADGEAR, BODIES } from '../data/appearance.js';
+import { HEADGEAR, BODIES, oneOnBack } from '../data/appearance.js';
+import { TROPHIES, hasTrophy } from '../data/trophies.js';
 import { syncStageVisuals } from '../combat/evolution.js';
 import { ROUTES, routeOf, markType } from '../combat/routing.js';
 import { legKey } from '../data/legMoves.js';
@@ -84,6 +85,7 @@ function renderQuick() {
 
 function createBlankDraft() {
   return {
+    body: 'm',
     id: 'custom_' + Date.now(),
     custom: true,
     name: 'Unikat #' + Math.floor(100 + Math.random() * 899),
@@ -166,9 +168,23 @@ function setEditorStep(step) {
   if (step === 4) renderStep4();
 }
 
+// Mann oder Frau: nur hier wählbar, danach bleibt es. Reine Optik.
+function renderBodyChoice(anchor) {
+  let box = document.getElementById('edBody');
+  if (!box) {
+    box = document.createElement('div');
+    box.id = 'edBody'; box.className = 'rounded-xl bg-slate-900/80 border border-slate-700/70 p-3';
+    anchor.before(box);
+  }
+  box.innerHTML = `<div class="text-[10px] font-black uppercase tracking-wider text-sky-400 mb-2">Körperform (gilt dauerhaft, nur Optik)</div>
+    <div style="display:flex;gap:6px">${BODIES.map(([v, t]) => `<button data-eb="${v}" style="flex:1" class="p-2 rounded-xl border text-xs font-extrabold ${draft.body === v ? 'bg-sky-500/20 border-sky-400 text-white' : 'bg-slate-950 border-slate-700 text-slate-300'}">${t}</button>`).join('')}</div>`;
+  box.querySelectorAll('[data-eb]').forEach(b => { b.onclick = () => { draft.body = b.dataset.eb; sfx.ui(); renderBodyChoice(anchor); }; });
+}
+
 function renderStep1() {
   renderQuick();
   const ag = document.getElementById('edArchGrid');
+  renderBodyChoice(ag.parentElement);
   ag.innerHTML = Object.entries(ARCHETYPES).map(([id, a]) => `
     <button data-ea="${id}" class="p-2 rounded-xl border text-left transition ${draft.archetype === id ? 'bg-sky-500/20 border-sky-400 text-white' : 'bg-slate-950 border-slate-700 text-slate-300 hover:border-slate-500'}">
       <div class="text-xs font-extrabold">${a.name}</div>
@@ -279,14 +295,13 @@ function renderStep3() {
     : '<span class="text-[10px] text-slate-500">Noch keine Male oder Narben gesetzt</span>';
 }
 
-function saveDraftToStorage(asDuplicate = false) {
+function saveDraftToStorage() {
   const copy = JSON.parse(JSON.stringify(draft));
   copy.custom = true;
   delete copy.overrideColors; delete copy.lmbName; delete copy.rmbName; delete copy.recName;
-  if (asDuplicate || !copy.id || !copy.id.startsWith('custom_')) {
+  if (!copy.id || !copy.id.startsWith('custom_')) {
     copy.id = 'custom_' + Date.now();
     draft.id = copy.id;
-    if (asDuplicate) copy.name = `${copy.name} (Kopie)`;
   }
   upsertCustomChar(copy);
   state.selectedCharId = copy.id;
@@ -375,8 +390,8 @@ const TABS = [
   ['face', 'Gesicht', [['color', 'skin', 'Haut', SKINS], ['color', 'eyeColor', 'Augen', EYECOLORS], ['pick', 'brows', 'Brauen', BROWS], ['pick', 'scratch', 'Kratzer (nur Optik)', SCRATCHES], ['pick', 'paint', 'Bemalung', PAINTS], ['color', 'paintColor', 'Farbe der Bemalung', PAINTCOLORS]]],
   ['clothes', 'Kleidung', [['pick', 'outfit', 'Überwurf', OUTFITS], ['pick', 'top', 'Oberteil', [['langarm', 'Langarm'], ['shirt', 'Shirt'], ['weste', 'Ärmellos'], ['haut', 'Ohne']]], ['color', 'topColor', 'Farbe Oberteil', CLOTHCOLORS], ['pick', 'pants', 'Hose', [['lang', 'Lang'], ['kurz', 'Kurz']]], ['color', 'pantsColor', 'Farbe Hose', CLOTHCOLORS], ['pick', 'boots', 'Schuhwerk', BOOTS], ['pick', 'gloves', 'Handschuhe', [['ja', 'Ja'], ['nein', 'Nein']]]]],
   ['pattern', 'Muster', [['pick', 'pattern', 'Stoff', PATTERNS], ['color', 'color2', 'Zweite Farbe', CLOTHCOLORS]]],
-  ['gear', 'Zubehör', [['multi', 'acc', 'Mehrere möglich', ACCESSORIES]]],
-  ['body', 'Körper', [['pick', 'body', 'Körperform', BODIES], ['slider', 'height', 'Größe', 0.9, 1.1], ['slider', 'shoulders', 'Schultern', 0.82, 1.25], ['slider', 'chest', 'Brust', 0.82, 1.3], ['slider', 'waist', 'Taille', 0.78, 1.35], ['slider', 'hips', 'Hüfte', 0.85, 1.2], ['slider', 'arms', 'Arme', 0.75, 1.45], ['slider', 'legs', 'Beine', 0.8, 1.3]]],
+  ['gear', 'Zubehör', [['multi', 'acc', 'Mehrere möglich (Rücken und Schultern: je eins)', ACCESSORIES]]],
+  ['body', 'Körper', [['slider', 'height', 'Größe', 0.9, 1.1], ['slider', 'shoulders', 'Schultern', 0.82, 1.25], ['slider', 'chest', 'Brust', 0.82, 1.3], ['slider', 'waist', 'Taille', 0.78, 1.35], ['slider', 'hips', 'Hüfte', 0.85, 1.2], ['slider', 'arms', 'Arme', 0.75, 1.45], ['slider', 'legs', 'Beine', 0.8, 1.3]]],
   ['info', 'Info', []]
 ];
 let lookTab = 'clothes';
@@ -387,7 +402,7 @@ const attr = v => String(v || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;')
 function applyLook(key, value) {
   draft.appearance = { ...(draft.appearance || {}), [key]: value };
   const stage = state.player.stage;
-  saveDraftToStorage(false);
+  saveDraftToStorage();
   state.currentEval = evaluateChar(draft);
   loadPlayerModel(state.currentEval);
   highlightPreviewStage(stage);
@@ -409,6 +424,10 @@ function renderLook() {
   const row = ([kind, key, label, x, y]) => {
     if (key === 'pattern') x = [...x, ...unlockedPatterns()];
     if (key === 'acc' && crownUnlocked()) x = [...x, ['krone', 'Splitterkrone']];
+    // Boss-Trophäen; den Wächter bekommt auch, wer ihn früher schon besiegt hat
+    Object.entries(TROPHIES).forEach(([id, t]) => {
+      if (t.slot === key && (hasTrophy(id) || (id === 'schleuse' && draft.id && loadSave(draft.id).far >= t.area))) x = [...x, [id, t.name]];
+    });
     if (kind === 'slider') return `<label class="lk-slider"><span>${label}</span><input type="range" data-slide="${key}" min="${x}" max="${y}" step="0.01" value="${a[key]}"></label>`;
     let inner;
     if (kind === 'color') inner = x.map(c => `<button class="lk-swatch ${String(a[key]).toLowerCase() === c ? 'on' : ''}" style="background:${c}" data-look="${key}" data-value="${c}" aria-label="${c}"></button>`).join('')
@@ -431,7 +450,7 @@ function renderLook() {
       if (draft.lookName === undefined) { draft.lookName = draft.name; draft.lookNick = draft.nick || ''; }
       draft[key] = key === 'name' ? value || 'Unikat' : value;
       el.value = draft[key];
-      saveDraftToStorage(false);
+      saveDraftToStorage();
       state.currentEval = evaluateChar(draft);
       document.getElementById('edFinName').textContent = `${draft.name}${draft.nick ? ` „${draft.nick}“` : ''}`;
     };
@@ -439,7 +458,7 @@ function renderLook() {
   box.querySelectorAll('[data-look]').forEach(el => {
     el.onclick = () => {
       const key = el.dataset.look, v = el.dataset.value;
-      if (key === 'acc') applyLook(key, a.acc.includes(v) ? a.acc.filter(e => e !== v) : [...a.acc, v]);
+      if (key === 'acc') applyLook(key, a.acc.includes(v) ? a.acc.filter(e => e !== v) : oneOnBack([...a.acc, v]));
       else applyLook(key, key === 'boots' ? Number(v) : v);
     };
   });
@@ -518,7 +537,7 @@ function finalizeChar() {
     loadPlayerModel(evaluateChar(draft));
     draft.appearance = { acc: [...(state.player.model.appearance?.acc || []), 'krone'] };
   }
-  saveDraftToStorage(false);
+  saveDraftToStorage();
   pending.set(null);
   sfx.levelUp();
   setEditorStep(4);
@@ -603,24 +622,8 @@ export function initEditorUi(cbs) {
   document.querySelectorAll('.fin-st-btn').forEach(b => {
     b.onclick = () => { sfx.ui(); highlightPreviewStage(Number(b.dataset.prevst)); };
   });
-  document.getElementById('btnCopyFinDna').onclick = () => {
-    const code = document.getElementById('edFinDnaBadge').textContent;
-    if (navigator.clipboard) navigator.clipboard.writeText(code).catch(() => {});
-    showToast(`DNA kopiert: ${code}`);
-  };
-  document.getElementById('btnFinSkin').onclick = () => {
-    draft.skinVariant = (draft.skinVariant || 0) + 1;
-    // Die Körperform bleibt beim Würfeln erhalten
-    const shape = draft.appearance?.body;
-    delete draft.appearance;
-    if (shape) draft.appearance = { body: shape };
-    const stage = state.player.stage;
-    saveDraftToStorage(false);
-    renderStep4();
-    highlightPreviewStage(stage);
-    sfx.ui();
-    showToast(`Neuer Skin: ${state.player.model.skinTitle}`);
-  };
+  // Jeder Charakter ist einmalig: weder DNA kopieren noch den fertigen Look neu würfeln
+  ['btnCopyFinDna', 'btnFinSkin'].forEach(id => document.getElementById(id)?.remove?.());
   document.getElementById('btnFinMenu').onclick = () => {
     if (callbacks.onReturnMenu) callbacks.onReturnMenu();
   };

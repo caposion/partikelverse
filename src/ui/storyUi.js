@@ -1,7 +1,7 @@
 // Comic-Karte am oberen Rand. Vor Bossen wird abgedunkelt und kurz angehalten.
 import { state } from '../state.js';
 import { save, change } from '../progress.js';
-import { SPEAKERS, MILESTONES, REACTIONS, TWIST, actFor, bossName, portrait, restLine, FRAGMENTS, BOSS_TIPS } from '../data/storyData.js';
+import { SPEAKERS, MILESTONES, REACTIONS, TWIST, KAL_FREE, ENDING, actFor, bossName, portrait, restLine, FRAGMENTS, BOSS_TIPS, KAL_HELP, bossKind } from '../data/storyData.js';
 
 let timer = 0, paused = false;
 const el = () => document.getElementById('vignette');
@@ -59,18 +59,35 @@ export function areaStory(n, boss, count) {
     if (boss) st.bossTry = { n, count: m.bossTry?.n === n ? m.bossTry.count + 1 : 1 };
   });
   // Nur beim Boss eine dritte Zeile: die Karte soll klein bleiben
-  const hint = boss ? [bossName(n), BOSS_TIPS[n]].filter(Boolean).join(' — ') : '';
+  const hint = boss ? [bossName(n), BOSS_TIPS[bossKind(n)]].filter(Boolean).join(' — ') : '';
   card(`GEBIET ${n} · ${act.place.toUpperCase()}`, pick.line, hint, boss);
 }
 
 // Wird man getroffen, verschwindet die kleine Karte sofort
 export const clearSmallStory = () => { if (el()?.className === 'vg-small') hideStory(); };
 
+// Im Endkampf meldet sich Kal
+export const kalHelp = i => card('FUNK · KAL', KAL_HELP[i], '', false);
+
 // Halbzeit: nach dem Fall des Riegels kommt das Signal durch
 export function twistStory() {
   if (mem().seen.includes('twist')) return;
   keep(st => { st.seen.push('twist'); });
   card('FUNK · NEUES SIGNAL', TWIST, 'Von jenseits der Hochbrücke', false);
+}
+
+export function kalStory() {
+  if (mem().seen.includes('kal')) return;
+  keep(st => { st.seen.push('kal'); });
+  card('ECHO · KAL', KAL_FREE, '', false);
+}
+
+// Nach dem Siegel: erst Kal, dann Lana
+export function endStory() {
+  if (mem().seen.includes('ende')) return;
+  keep(st => { st.seen.push('ende'); });
+  card('NULLPUNKT · STILLE', ENDING[0], '', false);
+  setTimeout(() => card('FUNK', ENDING[1], '', false), 5500);
 }
 
 export const noteStory = key => keep(st => { st[key] = true; });

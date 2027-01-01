@@ -5,6 +5,8 @@ import { spawnFct, sfx } from '../ui/hud.js';
 import { groundY, DOCK } from '../world/terrain.js';
 import { inSmoke, smokeBetween } from './routing.js';
 import { updateWarden } from './bossWarden.js';
+import { updateRule } from './deepRules.js';
+import { updateNachhall } from './bossEcho.js';
 
 const THREE = window.THREE;
 const RANGED = { fluid: true, ghost: true };
@@ -50,12 +52,12 @@ export function resolveHit(en, heavy) {
   return { mult: 1, label: '' };
 }
 
-function blocked(x1, z1, x2, z2) {
+function blocked(x1, z1, x2, z2, m = 0.6) {
   for (const c of state.covers) {
     if (!c.alive || c === state.player.perch) continue;
     for (let i = 1; i < 10; i++) {
       const x = x1 + (x2 - x1) * i / 10, z = z1 + (z2 - z1) * i / 10;
-      if (Math.abs(x - c.x) < c.w / 2 + 0.6 && Math.abs(z - c.z) < c.d / 2 + 0.6) return c;
+      if (Math.abs(x - c.x) < c.w / 2 + m && Math.abs(z - c.z) < c.d / 2 + m) return c;
     }
   }
   return null;
@@ -69,13 +71,15 @@ function walk(en, tx, tz, speed, dt) {
     const lined = Math.abs(en.x - footX) < 1.3 && Math.abs(en.z) >= DOCK.ramp - 0.3;
     tx = footX; tz = sz * (lined ? DOCK.half - 1 : DOCK.ramp + 0.8);
   }
-  const c = blocked(en.x, en.z, tx, tz);
+  // Breite Gegner (Bosse) brauchen mehr Platz, sonst bleiben sie an Ecken hängen
+  const room = Math.max(0.6, en.r + 0.05);
+  const c = blocked(en.x, en.z, tx, tz, room);
   if (c) {
     let best = null, bd = 1e9;
     [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([sx, sz]) => {
-      const x = c.x + sx * (c.w / 2 + 1.1), z = c.z + sz * (c.d / 2 + 1.1);
+      const x = c.x + sx * (c.w / 2 + room + 0.5), z = c.z + sz * (c.d / 2 + room + 0.5);
       const d = Math.hypot(x - en.x, z - en.z), total = d + Math.hypot(tx - x, tz - z);
-      if (d > 0.5 && !blocked(en.x, en.z, x, z) && total < bd) { bd = total; best = [x, z]; }
+      if (d > 0.5 && !blocked(en.x, en.z, x, z, room) && total < bd) { bd = total; best = [x, z]; }
     });
     if (best) [tx, tz] = best;
   }
@@ -89,16 +93,22 @@ function walk(en, tx, tz, speed, dt) {
 }
 
 function startAttack(en) {
+  en.stuckT = 0;
   en.attacks++;
   if (en.type === 'boss') en.move = en.dome ? 'slam' : ['swing', 'lunge', 'slam'][en.attacks % 3];
   en.ai = 'windup'; en.windupMax = en.move === 'slam' ? 1.1 : WINDUP[en.type] * (0.85 + Math.random() * 0.4);
+  // Gelernt, dass du viel ausweichst: manche Schläge kommen verzögert
+  if (state.learned?.delay && Math.random() < 0.45) { en.windupMax *= 1.6; spawnFct('…', en.x, 3.0, en.z, '#c4b5fd', 16); }
   en.t = en.windupMax;
   // Violett = nicht blockbar, ausweichen!
   en.tele.material.color.setHex(en.move === 'slam' ? 0xa855f7 : 0xef4444);
 }
 
 export function updateEnemyAI(en, dt, slow, api) {
+  if (en.extra) updateRule(en, dt, api);
   if (en.warden) return updateWarden(en, dt, slow, api, walk);
+  if (en.nach) return updateNachhall(en, dt, slow, api, walk);
+  if (en.ctl && en.ctl.update(en, dt, slow, api, walk)) return;
   // Ein Trugbild zieht die Angriffe auf sich
   const p = state.decoy || state.player;
   const dx = p.x - en.x, dz = p.z - en.z, d = Math.hypot(dx, dz) || 1;
@@ -139,6 +149,16 @@ export function updateEnemyAI(en, dt, slow, api) {
   const story = state.gameMode === 'story';
   const attackers = state.enemies.filter(o => o !== en && (o.ai === 'engage' || o.ai === 'windup') && ((state.wave < 3 && !story) || !!RANGED[o.type] === !!ranged)).length;
   const maxAttackers = story && !ranged ? 3 : 1; // kleine Gegner drängen zu dritt heran
+
+  // Sicherheitsnetz: hängt ein Boss fern von dir an einer Deckung, bricht er sie
+  if (en.type === 'boss') {
+    en.stuckT = d > 8 && (en.ai === 'position' || en.ai === 'engage') ? (en.stuckT || 0) + dt : 0;
+    if (en.stuckT > 3) {
+      en.stuckT = 0;
+      const wall = blocked(en.x, en.z, p.x, p.z, en.r + 0.6);
+      if (wall) api.hitCover(wall, 999);
+    }
+  }
 
   if (en.ai === 'stunned') {
     if (en.t <= 0) { en.ai = 'retreat'; en.t = 0.8; }
@@ -187,7 +207,8 @@ export function updateEnemyAI(en, dt, slow, api) {
       en.model.armR.rotation.x = -2.2 * k; en.model.armL.rotation.x = en.move === 'slam' ? -2.2 * k : 0;
     }
     // Finte: Angriff antäuschen und abbrechen, damit blindes Blocken sich nicht lohnt
-    if (!ranged && state.wave >= 4 && en.move === 'swing' && en.attacks % 3 === 2 && k > 0.45) {
+    // Gelernt, dass du gern parierst: öfter antäuschen
+    if (!ranged && state.wave >= 4 && en.move === 'swing' && en.attacks % (state.learned?.feint ? 2 : 3) === (state.learned?.feint ? 1 : 2) && k > 0.45) {
       en.ai = 'position'; en.atkTimer = 0.35; en.tele.material.opacity = 0;
       spawnFct('FINTE!', en.x, 2.9, en.z, '#fbbf24', 12);
     } else if (en.t <= 0) {

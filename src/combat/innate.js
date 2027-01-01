@@ -11,6 +11,9 @@ import { spawnFct, sfx } from '../ui/hud.js';
 import { chestMove } from '../data/chestMoves.js';
 import { runChest } from './chestMore.js';
 import { legHelpers } from './routing.js';
+import { ranked } from './rankMoves.js';
+import { rankOf } from '../data/ranks.js';
+import { headSight, headReset } from './headRanks.js';
 
 const THREE = window.THREE;
 const KIND = { fire: 'fire', electric: 'electric', water: 'water', frost: 'frost', bio: 'bio', mind: 'mind' };
@@ -25,7 +28,7 @@ export function innateMark(zone) {
 
 let cooldown = 0, shield = 0;
 export const innateState = () => ({ cooldown, shield });
-export function resetInnate() { cooldown = 0; shield = 0; }
+export function resetInnate() { cooldown = 0; shield = 0; headReset(); }
 
 function ring(x, z, r, color, time = 0.35) {
   const m = new THREE.Mesh(new THREE.RingGeometry(r * 0.75, r, 28), flat(color, 0.7));
@@ -44,6 +47,7 @@ export function chestReaction(api) {
   const mark = innateMark('torso');
   if (!mark || cooldown > 0) return;
   cooldown = 5;
+  api = ranked('torso', api);
   const elem = state.currentEval.t1.elem;
   sfx.crack();
   discover('chest', mark, chestInfo(mark, elem)?.[0] || mark);
@@ -99,41 +103,6 @@ export function chestReaction(api) {
   }
 }
 
-// ---------- Kopf ----------
-function sight(mark) {
-  const p = state.player;
-  if (mark === 'riss') state.covers.forEach(c => {
-    if (c.alive && dist(c, p) < 10) markerAt('shard', c.hp <= c.maxHp * 0.5 ? 0xf43f5e : 0xfbbf24, c.x, (c.h || 1.4) + 0.6, c.z);
-  });
-  if (mark === 'lichtenberg') {
-    const attackers = state.enemies.filter(en => en.ai === 'engage' || en.ai === 'windup');
-    attackers.forEach((a, i) => attackers.slice(i + 1).forEach(b => {
-      if (dist(a, b) > 9) return;
-      const m = marker('beam', 0xfbbf24, (a.x + b.x) / 2, 0.3, (a.z + b.z) / 2);
-      m.rotation.set(0, Math.atan2(b.x - a.x, b.z - a.z), 0); m.scale.set(1, 1, dist(a, b));
-    }));
-  }
-  if (mark === 'spiral') state.projectiles.forEach(q => {
-    if (q.fromPlayer) return;
-    const v = Math.hypot(q.vx, q.vz) || 1, len = 5;
-    const m = marker('beam', 0x38bdf8, q.x + q.vx / v * len / 2, q.y || 1.05, q.z + q.vz / v * len / 2);
-    m.rotation.set(0, Math.atan2(q.vx, q.vz), 0); m.scale.set(1, 1, len);
-  });
-  if (mark === 'ring') state.enemies.filter(en => !isDummy(en) && dist(en, p) > 9).forEach(en => {
-    const a = Math.atan2(en.x - p.x, en.z - p.z);
-    const m = marker('arrow', 0xfde047, p.x + Math.sin(a) * 2.3, 0.5 + (p.h || 0), p.z + Math.cos(a) * 2.3);
-    m.rotation.set(Math.PI / 2, 0, -a);
-  });
-  if (mark === 'wabe') (state.hazards || []).forEach(h => {
-    if ((h.kind === 'barrel' && !h.dead) || (h.kind === 'oil' && !h.used)) markerAt('shard', 0x34d399, h.x, 2, h.z);
-  });
-  if (mark === 'leit' && p.stage >= 3) {
-    const eyes = state.constructs.filter(c => !c.returning);
-    state.enemies.filter(en => eyes.some(c => dist(en, c) < 5)).forEach(en => markerAt('shard', 0xc084fc, en.x, 3.5 + (en.h || 0), en.z));
-  }
-}
-const markerAt = (shape, color, x, y, z) => { const m = marker(shape, color, x, y, z); m.rotation.set(0, 0, 0); m.scale.set(1, 1, 1); return m; };
-
 export function updateInnate(dt) {
   if (cooldown > 0) cooldown -= dt;
   if (shield > 0) {
@@ -146,5 +115,5 @@ export function updateInnate(dt) {
     marker('shield', 0xe2e8f0, p.x, 1.1 + (p.h || 0), p.z).scale.set(1, 1, 1);
   }
   const head = innateMark('head');
-  if (head) sight(head);
+  if (head) headSight(head, rankOf('head'), dt);
 }

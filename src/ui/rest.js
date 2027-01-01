@@ -14,6 +14,7 @@ import { helperInfo } from '../data/armMoves.js';
 import { chestInfo } from '../data/chestMoves.js';
 import { syncStageVisuals } from '../combat/evolution.js';
 import { bodyHtml } from './bodyOverview.js';
+import { showFigure, resetFigure } from './restFigure.js';
 
 const el = id => document.getElementById(id);
 let markZone = 'head';
@@ -44,6 +45,24 @@ function showTab(id) {
     el(`restTab-${t}`).classList.toggle('bg-amber-500', t === id);
     el(`restTab-${t}`).classList.toggle('text-slate-950', t === id);
   });
+  // Bei der Figur rückt der Funkspruch ans Ende, damit Name und Wirkung sichtbar bleiben
+  const words = el('restTalk');
+  if (scroll && words) scroll[id === 'mark' || id === 'tattoo' ? 'append' : 'prepend']?.(words);
+  placeFigure();
+}
+
+// Bei Malen und Tätowierer steht die Figur oben; ohne 3D bleibt die Textliste
+function placeFigure() {
+  if (tab !== 'mark' && tab !== 'tattoo') return;
+  const host = el(`restPanel-${tab}`);
+  const ok = showFigure(host, zone => {
+    // Ein angetipptes freies Körperteil wählt gleich die passenden Male aus
+    if (zone && zone !== markZone && openZones(getCharById(state.selectedCharId)).includes(zone)) { markZone = zone; render(); }
+  }, () => render());
+  if (ok || !host?.prepend) return;
+  let box = el(`restBody-${tab}`);
+  if (!box) { box = document.createElement('details'); box.id = `restBody-${tab}`; box.className = 'body-box'; box.open = tab === 'mark'; host.prepend(box); }
+  box.innerHTML = `<summary>Was habe ich?</summary><div class="body-list">${bodyHtml()}</div>`;
 }
 
 export function openRest() {
@@ -52,6 +71,7 @@ export function openRest() {
   state.chargeStart = 0; state.aimHold = false; state.buffered = null;
   p.hp = p.maxHp; p.pool = p.maxPool;
   savedAt = '';
+  resetFigure();
   arrange();
   refreshArchiveButton();
   saveRun();
@@ -114,18 +134,6 @@ function render() {
   el('restNext').textContent = [`Jedes Level: +5 Leben (jetzt +${hpBonus(s.level)})`,
     next ? `neues Mal ab Level ${next}` : '', unlock ? `${unlock.title}-Tattoo ab Level ${unlock.level}` : ''].filter(Boolean).join(' · ');
 
-  // Übersicht "Was habe ich?": bei den Malen offen, beim Tätowierer zum Aufklappen
-  for (const [panel, open] of [['mark', true], ['tattoo', false]]) {
-    const host = el(`restPanel-${panel}`);
-    let box = el(`restBody-${panel}`);
-    if (!box && host?.prepend) {
-      box = document.createElement('details');
-      box.id = `restBody-${panel}`; box.className = 'body-box'; box.open = open;
-      host.prepend(box);
-    }
-    if (box) box.innerHTML = `<summary>Was habe ich?</summary><div class="body-list">${bodyHtml()}</div>`;
-  }
-
   // Tätowierer: eine Tätowierung je Ruheort
   const free = Object.values(INKS).some(i => i.level <= s.level);
   const used2 = st.tattooedAt === s.point;
@@ -151,6 +159,7 @@ function render() {
   const todo = { level: !up.disabled, tattoo: !used2 && free && Object.keys(INK_ZONES).some(z => !inkBlock(ch, z)) && s.res >= inkCost(st.inkCount || 0), mark: zones.length > 0, save: false };
   const names = { level: 'Aufsteigen', tattoo: 'Tätowieren', mark: 'Male', save: 'Speichern' };
   Object.keys(names).forEach(t => { el(`restTab-${t}`).textContent = todo[t] ? `${names[t]} •` : names[t]; });
+  placeFigure();
   // Erst das Körperteil, dann das Mal
   if (!zones.includes(markZone)) markZone = zones[0];
   const chips = zones.map(z => `<button data-markzone="${z}" class="rounded-lg px-2 py-1.5 text-[11px] font-black text-white border ${z === markZone ? 'bg-amber-500/25 border-amber-300' : 'bg-slate-900/80 border-slate-700'}">${ZONES[z]}</button>`).join('');

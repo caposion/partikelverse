@@ -11,7 +11,8 @@ export const noteAbility = () => { abilities++; };
 export const noteCombo = () => { combos++; };
 
 function sourceKey(source) {
-  if (source?.ai) return source.warden ? 'warden' : source.type === 'breaker' && source.small ? 'small' : source.type;
+  if (source?.foe) return source.foe;
+  if (source?.ai) return source.warden ? 'warden' : source.nach ? 'nachhall' : source.type === 'breaker' && source.small ? 'small' : source.type;
   if (source?.shot) return `shot_${source.shot}`;
   return 'floor';
 }
@@ -28,7 +29,12 @@ const FOES = {
   fluid: ['ein Schütze', 'BALANCE trifft ihn voll. Geh hinter Deckungen oder unterbrich ihn beim Zielen.'],
   ghost: ['ein Geist', 'ÜBERZUG trifft ihn voll. Weiche quer zu seinen drei Geschossen aus.'],
   boss: ['der Boss', 'Warte seinen Angriff ab und schlag zu, während er sich erholt.'],
+  nachhall: ['Kals Nachhall', 'Nur der Echte zieht eine Stromspur. Triff ihn, bevor er zustößt.'],
   warden: ['der Schleusen-Wächter', 'Lock ihn gegen eine Wand, dann ist sein Panzer offen.'],
+  riegel: ['der Brücken-Riegel', 'Mit Schub durch die Balken. Erst die beiden Anker, dann der Kern.'],
+  kommandant: ['der Brücken-Kommandant', 'Wechsle Haltung oder leicht und schwer, sonst kontert er.'],
+  ausgebrannte: ['der Ausgebrannte', 'Schwere Schläge brechen seine Siegel. Steh nicht im Feuer.'],
+  siegel: ['das Siegel', 'Ruf deine Partikel zurück, bevor es sie holt. Ein schwerer Schlag reißt sie heraus.'],
   shot_fluid: ['das Geschoss eines Schützen', 'BALANCE trifft Schützen voll. Deckungen halten die Geschosse auf.'],
   shot_ghost: ['das Geschoss eines Geists', 'ÜBERZUG trifft Geister voll. Weiche quer zur Flugbahn aus.'],
   shot_boss: ['ein Geschoss des Bosses', 'Bleib in Bewegung oder nutze Deckungen.'],

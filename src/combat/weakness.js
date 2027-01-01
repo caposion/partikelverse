@@ -8,6 +8,7 @@ export const STANCE_CSS = ['#38bdf8', '#34d399', '#fb923c'];
 export const WEAK_DAMAGE = 0.35; // falsche Haltung trifft nur zu einem Drittel
 
 export function weaknessOf(en) {
+  if (en.weakForce !== undefined) return en.weakForce;
   if (en.type === 'boss') return Math.max(0, Math.min(2, Math.floor((1 - en.hp / en.maxHp) * 3))); // Kern, Balance, Überzug
   if (en.type === 'fluid') return 1;                 // Schütze
   if (en.type === 'ghost') return 2;                 // Geist

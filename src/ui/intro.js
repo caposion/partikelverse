@@ -117,10 +117,12 @@ export function startIntro(hooks) {
 
 // ---------- Abschluss: die Möglichkeiten rattern durch ----------
 const pick = list => list[Math.floor(Math.random() * list.length)];
+let female = false; // die Figuren wechseln sich ab
 function randomFigure() {
+  female = !female;
   const archetype = pick(Object.keys(ARCHETYPES));
   return {
-    id: 'custom_intro', custom: true, name: `Funke ${Math.random()}`, nick: '', archetype, path: pick(ARCHETYPES[archetype].paths),
+    id: 'custom_intro', custom: true, body: female ? 'f' : 'm', name: `Funke ${Math.random()}`, nick: '', archetype, path: pick(ARCHETYPES[archetype].paths),
     t1: pick(TALENTS).id, t2: pick(TALENTS).id, mastery: pick(MASTERIES), density: 8 + Math.floor(Math.random() * 88),
     gen: 5, seed: 10000 + Math.floor(Math.random() * 89999), mass: 45 + Math.floor(Math.random() * 25), age: 29, zones: makeDefaultZones()
   };

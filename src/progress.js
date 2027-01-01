@@ -6,6 +6,8 @@ import { makeDefaultZones } from './data/universeData.js';
 const KEY = 'partikelverse_save';
 export const MAX_LEVEL = 20;
 let memory = {}; // Rückfall, wenn der Browser nicht speichern lässt
+let stamp = 0; // zählt jedes Speichern, damit Zwischenspeicher neu lesen
+export const saveStamp = () => stamp;
 
 function readAll() {
   try { return JSON.parse(localStorage.getItem(KEY)) || memory; } catch (e) { return memory; }
@@ -13,6 +15,7 @@ function readAll() {
 const fresh = () => ({ level: 1, res: 0, orb: null, seed: null, point: 0, run: null, echo: 0, marks: {} });
 export const loadSave = id => ({ ...fresh(), ...readAll()[id] });
 export function writeSave(id, save) {
+  stamp++;
   const all = readAll(); all[id] = { ...save, at: Date.now() }; memory = all;
   try { localStorage.setItem(KEY, JSON.stringify(all)); } catch (e) { /* dann gilt es nur bis zum Schließen */ }
 }
@@ -183,6 +186,8 @@ export function die() {
     const inked = Object.keys(p.ink || {}).length > 0;
     s.story = { seen: [], pool: [], ...s.story, died: true, inkLost: inked, inked: false };
     s.story.inkDeaths = (s.story.inkDeaths || 0) + (inked ? 1 : 0);
+    // Tattoo-Ränge halbiert der Tod (abgerundet), Mal-Ränge bleiben
+    if (s.ranks) s.ranks = Object.fromEntries(Object.entries(s.ranks).map(([k, v]) => [k, k.startsWith('t:') ? Math.floor(v / 2) : v]));
     s.res = 0; s.run = null; s.newMarks = {}; s.echo = Math.max(s.echo, p.stage);
   });
 }

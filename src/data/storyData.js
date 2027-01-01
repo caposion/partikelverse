@@ -57,16 +57,31 @@ export const MILESTONES = {
   21: ['rade', 'Akarin wollte die Stadt retten. Kal wollte verhindern, dass sie zur Waffe wird. Das ist das Ergebnis.'],
   25: ['rade', 'Drei Siegel auf einem Arm. Meine Handschrift. Er hört nicht mehr auf Schmerz. Mach es kurz.'],
   26: ['lana', 'Das ist der Bruch. Mein Trupp funkt von genau hier.'],
-  30: ['lana', 'Das Signal war eine Schleife aus der Nacht des Bruchs. Aber da vorn endet es, für uns alle.']
+  30: ['lana', 'Das Signal war eine Schleife aus der Nacht des Bruchs. Was da vorn wacht, ist Akarins Siegel. Es hat nie aufgehört zu halten.']
 };
 
 export const BOSSES = {
   5: 'Schleusen-Wächter', 10: 'Kals Nachhall', 15: 'Brücken-Riegel',
-  20: 'Brücken-Kommandant', 25: 'Der Ausgebrannte', 30: 'Akarin & Kal · Die Resonanz'
+  20: 'Brücken-Kommandant', 25: 'Der Ausgebrannte', 30: 'Das Siegel'
 };
-const ELITES = ['Sperr-Wächter', 'Strom-Echo', 'Überprägter'];
-export const BOSS_TIPS = { 5: 'Lass ihn gegen Wände rammen · Mit Schub durch die Welle' };
-export const bossName = n => BOSSES[n] || ELITES[(n / 5) % ELITES.length];
+export const KAL_HELP = [
+  ['kal', '„Ich halte es fest. Hol dir, was deins ist, und schlag zu!“'],
+  ['kal', '„Mein Bruder hat es gebaut, damit es nie loslässt. Jetzt lass du nicht los.“']
+];
+export const BOSS_TIPS = { 15: 'Erst die Anker · Mit Schub durch die Balken', 20: 'Greif nie dreimal gleich an', 25: 'Schwere Schläge brechen die Siegel', 30: 'Ruf deine Partikel zurück, bevor es sie holt',
+  5: 'Lass ihn gegen Wände rammen · Mit Schub durch die Welle',
+  10: 'Nur der Echte zieht eine Stromspur · Triff ihn, bevor er zustößt'
+};
+// Tiefe Zonen (ab Gebiet 31): die sechs Bosse kehren der Reihe nach zurück, jedes Mal mit einer Zusatzregel
+export const bossKind = n => (n <= 30 ? n : (((n / 5 - 7) % 6) + 1) * 5);
+export const RULE_NAMES = { feuer: 'Brennender Boden', wellen: 'Schleusenflut', diebe: 'Partikeldiebe' };
+export function deepRule(n) {
+  if (n <= 30 || n % 5) return null;
+  // Jede Runde verschiebt die Regeln, damit kein Boss zweimal dieselbe hat
+  const i = n / 5 - 7, rule = ['feuer', 'diebe', 'wellen'][(i + Math.floor(i / 6)) % 3];
+  return rule === 'diebe' && bossKind(n) === 30 ? 'feuer' : rule; // das Siegel stiehlt schon selbst
+}
+export const bossName = n => (deepRule(n) ? `${BOSSES[bossKind(n)]} · ${RULE_NAMES[deepRule(n)]}` : BOSSES[n]);
 
 // Reaktionen auf das, was gerade passiert ist
 export const REACTIONS = {
@@ -78,6 +93,12 @@ export const REACTIONS = {
   marked: ['rade', 'Das bleibt. Gewöhn dich dran, bevor du dich darauf verlässt.'],
   symbiose: ['lana', 'Mein Messgerät dreht durch. Kern und Strom gleichzeitig? Das hielt seit dem Bruch niemand.']
 };
+// Kals Stimme, wenn sein Nachhall Ruhe findet, und das Ende dieser Stadt
+export const KAL_FREE = ['kal', '„Danke. So lange war ich nur noch Strom. Geh weiter, ich finde dich.“'];
+export const ENDING = [
+  ['kal', '„Der Speicher ist leer. Ich hab damals geöffnet. Mein Bruder ist einfach fortgegangen.“'],
+  ['lana', 'Dann ist Akarin noch irgendwo da draußen. Und diese Stadt ist nicht die einzige mit einem Speicher.']
+];
 export const TWIST = ['lana', 'Warte. Die Störung ist weg. Da funkt jemand, jetzt, von der anderen Seite.'];
 
 // Am Ruheort: Lana bei Aufsteigen und Speichern, Rade bei Tinte und Malen.
