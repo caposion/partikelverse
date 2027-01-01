@@ -78,7 +78,7 @@ function placeFigure() {
   box.innerHTML = `<summary>Was habe ich?</summary><div class="body-list">${bodyHtml()}</div>`;
 }
 
-export function openRest() {
+export function openRest(start = 'level') {
   const p = state.player;
   state.gameState = 'upgrade';
   state.chargeStart = 0; state.aimHold = false; state.buffered = null;
@@ -89,7 +89,8 @@ export function openRest() {
   refreshArchiveButton();
   saveRun();
   render();
-  showTab('level');
+  // Ohne freigeschaltete Tätowierung gibt es dort noch nichts zu tun
+  showTab(start === 'tattoo' && Object.values(INKS).some(i => i.level <= save().level) ? 'tattoo' : 'level');
   el('restOverlay').classList.remove('hidden');
   el('btnRestClose').onclick = closeRest;
   ['level', 'tattoo', 'mark', 'save'].forEach(t => { el(`restTab-${t}`).onclick = () => { sfx.ui(); showTab(t); }; });
@@ -130,13 +131,15 @@ const card = (id, title, desc) => `
 // Tätowierer: ändern, eine Tätowierung je Ruheort
 function renderTattoo() {
   const s = save(), st = state.story, p = state.player, ch = getCharById(state.selectedCharId);
-  const cost = inkCost(st.inkCount || 0);
+  const cost = s.freeInk ? 0 : inkCost(st.inkCount || 0);
   const closed = st.tattooedAt === s.point ? 'Für diesen Ruheort bist du fertig.'
     : !Object.values(INKS).some(i => i.level <= s.level) ? 'Die erste Tätowierung gibt es ab Charakter-Level 2.' : '';
   renderInkPicker(el('restTattoos'), s.level, (zone, mark) => {
     if (save().res < cost) return;
-    st.res = change(x => { x.res -= cost; }).res;
-    setInk(p, zone, mark); noteStory('inked'); st.tattooedAt = s.point; st.inkCount = (st.inkCount || 0) + 1;
+    const gift = save().freeInk;
+    st.res = change(x => { x.res -= cost; x.freeInk = false; }).res;
+    // Das geschenkte Tattoo macht die folgenden nicht teurer
+    setInk(p, zone, mark); noteStory('inked'); st.tattooedAt = s.point; st.inkCount = (st.inkCount || 0) + (gift ? 0 : 1);
     refreshBody(); saveRun();
     sfx.parry(); showToast(`Gestochen: ${INKS[mark].title} (${INK_ZONES[zone]})`); render();
   }, { cost, res: s.res }, zone => inkBlock(ch, zone), { bare: figureOk, closed });
@@ -170,7 +173,7 @@ function render() {
   // Punkt am Reiter: hier gibt es gerade etwas zu tun
   const used2 = st.tattooedAt === s.point, free = Object.values(INKS).some(i => i.level <= s.level);
   const rankable = ['head', 'torso', 'rightArm', 'leftArm', 'legs'].some(z => { const i = rankInfo(z); return i?.next && !i.block; });
-  const todo = { level: !up.disabled, tattoo: !used2 && free && Object.keys(INK_ZONES).some(z => !inkBlock(ch, z)) && s.res >= inkCost(st.inkCount || 0), mark: zones.length > 0 || rankable, save: false };
+  const todo = { level: !up.disabled, tattoo: !used2 && free && Object.keys(INK_ZONES).some(z => !inkBlock(ch, z)) && s.res >= (s.freeInk ? 0 : inkCost(st.inkCount || 0)), mark: zones.length > 0 || rankable, save: false };
   const names = { level: 'Aufsteigen', tattoo: 'Tätowieren', mark: 'Male', save: 'Speichern' };
   Object.keys(names).forEach(t => { el(`restTab-${t}`).textContent = todo[t] ? `${names[t]} •` : names[t]; });
   placeFigure();
