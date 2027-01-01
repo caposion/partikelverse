@@ -41,8 +41,11 @@ export function levelUp() {
   return true;
 }
 
+// Grundwert eines Gegners, zugleich seine Erfahrung
+export const killXp = en => (en.type === 'boss' ? 80 : en.small ? (en.type === 'fluid' ? 6 : 5) : en.type === 'ghost' ? 14 : 15);
+
 export function killValue(en, area) {
-  const base = en.type === 'boss' ? 80 : en.small ? (en.type === 'fluid' ? 6 : 5) : en.type === 'ghost' ? 14 : 15;
+  const base = killXp(en);
   return Math.round(base * (1 + Math.floor(area / 5) * 0.3));
 }
 
@@ -62,8 +65,8 @@ export function storyChar(ch) {
 }
 
 // ---------- Male erwachen einzeln ----------
-// Am Anfang schlafen alle Male. Zwischen den Stufen erwacht je eines, damit nie alles auf einmal kommt.
-export const WAKE_AT = [3, 12, 26, 45, 55];
+// Am Anfang schlafen alle Male (Angaben in Erfahrung). Zwischen den Stufen erwacht je eines, damit nie alles auf einmal kommt.
+export const WAKE_AT = [120, 980, 2880, 5400, 6760];
 const WAKE_ORDER = ['rightArm', 'legs', 'torso', 'head', 'leftArm'];
 const marked = (zones, z) => !!(zones[z] && zones[z].m !== 'none');
 // Das Bein-Mal ersetzt den Schub. Es ist von Anfang an wach, damit sich die Bewegung nicht mitten im Spiel ändert.
@@ -190,6 +193,7 @@ export function die() {
     if (s.ranks) s.ranks = Object.fromEntries(Object.entries(s.ranks).map(([k, v]) => [k, k.startsWith('t:') ? Math.floor(v / 2) : v]));
     // Beim Wiedereinstieg öffnet der Ruheort; waren Tattoos dran, ist das erste neue frei (die Resonanz liegt ja noch draußen)
     s.respawn = true; s.freeInk = s.freeInk || inked;
+    if (state.story) Object.assign(s, { xp: state.story.streak, xpv: 2, got: state.story.got }); // Erfahrung geht nie verloren
     s.res = 0; s.run = null; s.newMarks = {}; s.echo = Math.max(s.echo, p.stage);
   });
 }

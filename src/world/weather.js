@@ -1,3 +1,4 @@
+import { actIndex } from '../data/storyData.js';
 // Stimmung der späten Akte: Sturm auf der Brücke, Asche im Viertel, der Riss am Nullpunkt
 const MOODS = {
   storm: { sky: 0x0a0f17, fog: 0.017, hemi: [0x7f93b4, 0x10141c, 0.62], sun: [0x9fb6d8, 0.6], warm: [0xd9a577, 0.25], cool: [0x9fc4ff, 0.6] },
@@ -7,7 +8,7 @@ const MOODS = {
 
 // Akt I–III wie gehabt, ab Akt IV eigene Stimmung; in der Tiefe wechseln sie sich ab
 export function moodFor(area) {
-  const act = Math.floor(area / 5);
+  const act = actIndex(area + 1);
   if (act < 3) return null;
   return ['storm', 'ash', 'rift'][(act - 3) % 3];
 }

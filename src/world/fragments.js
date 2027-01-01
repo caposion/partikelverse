@@ -1,7 +1,7 @@
 // Funk-Fragmente als leuchtende Splitter in der Welt
 import { state } from '../state.js';
 import { save, change } from '../progress.js';
-import { FRAGMENTS } from '../data/storyData.js';
+import { FRAGMENTS, placeOf } from '../data/storyData.js';
 import { themeGroup } from './arena3d.js';
 import { outside } from './bounds.js';
 import { areaAt, isBossArea } from './story.js';
@@ -12,7 +12,7 @@ export const foundFragments = () => save().story?.fragments || [];
 // Welches Fragment gehört zu Gebiet n? In der Tiefe liefern Bosse die verpassten nach
 export function fragmentFor(n, found) {
   if (n > 30) return isBossArea(n) ? FRAGMENTS.find(f => !found.includes(f.id)) : undefined;
-  return FRAGMENTS.find(f => f.area === n && !found.includes(f.id));
+  return FRAGMENTS.find(f => f.area === placeOf(n) && !found.includes(f.id));
 }
 
 // Begehbare Stelle nah am gewünschten Punkt

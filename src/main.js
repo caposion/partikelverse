@@ -9,7 +9,7 @@ import { resetReport } from './combat/report.js';
 import { refreshBody } from './ui/rest.js';
 import { initBodyButton } from './ui/bodyOverview.js';
 import { STAGE_NAMES , getAllChars } from './data/universeData.js';
-import { buildStory, areaAt, stageStreak } from './world/story.js';
+import { buildStory, areaAt, stageStreak, areasToXp } from './world/story.js';
 import { buildCamp } from './world/camp.js';
 import { openRest } from './ui/rest.js';
 import { closeRest } from './ui/rest.js';
@@ -191,9 +191,10 @@ function enterStory(saved) {
   const seed = saved.seed ?? state.runSeed, run = saved.run;
   state.runSeed = seed;
   change(x => { x.seed = seed; });
-  const s = buildStory(seed, saved.point);
+  const s = buildStory(seed, saved.point, saved);
   Object.assign(s, { res: saved.res, orb: saved.orb, // Erfahrung bleibt auch nach einem Tod; ältere Stände werden übernommen
-    streak: saved.xp ?? Math.max(run?.streak || 0, stageStreak(saved.echo || 1), saved.point), far: saved.far ?? saved.point, tattooedAt: run ? run.tattooedAt : undefined, inkCount: run ? run.inkCount || 0 : 0 });
+    got: saved.got || null,
+    streak: saved.xpv === 2 ? saved.xp : Math.max(areasToXp(saved.xp ?? Math.max(run?.streak || 0, saved.point)), stageStreak(saved.echo || 1)), far: saved.far ?? saved.point, tattooedAt: run ? run.tattooedAt : undefined, inkCount: run ? run.inkCount || 0 : 0 });
   player.maxHp = currentEval.hp + hpBonus(saved.level) + (run ? run.hpExtra : 0);
   player.hp = player.maxHp;
   if (run) {

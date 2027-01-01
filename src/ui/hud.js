@@ -71,7 +71,7 @@ export function updateFcts(dt) {
 
 export function updateHud() {
   const { player } = state;
-  // Fortschritt bis zur nächsten Stufe: in der Story zählen Gebiete statt Treffer
+  // Fortschritt bis zur nächsten Stufe: in der Story zählt Erfahrung aus besiegten Gegnern
   if (state.story) player.resXp = stageProgress(state.story.streak, player.stage);
   document.getElementById('hudStageBadge').textContent = `Stufe ${player.stage} · ${STAGE_NAMES[player.stage]}`;
   document.getElementById('hudResText').textContent = player.stage >= 4 ? 'MAX' : `${Math.round(player.resXp)}%`;
@@ -87,7 +87,7 @@ export function updateHud() {
   document.getElementById('hudBoundFill').style.width = `${Math.min(100, bPct)}%`;
   document.getElementById('hudPoolFill').style.width = `${Math.max(0, pPct)}%`;
   document.getElementById('hudWaveBadge').textContent = state.story ? `Gebiet ${state.story.area + 1} · ✦ ${state.story.res}` : state.gameMode === 'run' ? `Welle ${state.wave}/${MAX_WAVES}` : 'Training';
-  document.getElementById('hudEnemyText').textContent = state.story && !state.story.active && state.story.area > 0 ? `➤ ${nextDirName(state.story)}` : state.gateOpen ? '↑ Zum Tor' : `Gegner: ${state.enemies.length}`;
+  document.getElementById('hudEnemyText').textContent = state.story && !state.story.active && state.story.area > 0 ? `➤ ${state.story.fork ? 'Zwei Wege' : nextDirName(state.story)}` : state.gateOpen ? '↑ Zum Tor' : `Gegner: ${state.enemies.length}`;
   document.getElementById('mobRecCount').textContent = String(state.constructs.length + state.motes.length);
 
 

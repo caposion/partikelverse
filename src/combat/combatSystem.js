@@ -6,10 +6,10 @@ import { syncStageVisuals } from './evolution.js';
 import { syncMarks } from './marks.js';
 import { moveFor } from '../data/moves.js';
 import { clampInside, outside } from '../world/bounds.js';
-import { updateStory, spawnSpots, stageAt, areaXp, areaAt, nextDirName, isBossArea, record } from '../world/story.js';
-import { save, change, die, killValue, saveRun, wakeMarks } from '../progress.js';
-import { areaStory, twistStory, kalStory, endStory, noteStory, hideStory, clearSmallStory } from '../ui/storyUi.js';
-import { bossName, bossKind, deepRule } from '../data/storyData.js';
+import { updateStory, spawnSpots, stageAt, gainXp, areaAt, nextDirName, isBossArea, record, packXp } from '../world/story.js';
+import { save, change, die, killValue, killXp, saveRun, wakeMarks } from '../progress.js';
+import { areaStory, twistStory, gateStory, kalStory, endStory, noteStory, hideStory, clearSmallStory } from '../ui/storyUi.js';
+import { bossName, bossKind, deepRule, placeOf } from '../data/storyData.js';
 import { learnArea, markHabits, learned, adaptPack, describe, DEEP_FROM } from './adapt.js';
 import { addRule, removeRule } from './deepRules.js';
 import { makeWarden, removeWarden, armored, ARMOR } from './bossWarden.js';
@@ -309,6 +309,8 @@ function spawnPack(area, basePack) {
     const nachhall = type === 'boss' && kind === 10;
     const en = createEnemy(type, x, z, false, Math.round(type === 'boss' ? hp : hp * pack.hpScale), small, nachhall ? nachhallModel : type === 'boss' && spec ? spec.look : null);
     en.dmg *= pack.dmgScale;
+    // Erfahrung geben nur die Gegner des Gebiets, nicht herbeigerufene. Ein Boss ohne Begleiter zählt für sie mit.
+    en.xp = spec?.solo ? packXp(n) : killXp(en);
     // Beim Betreten erst orientieren: die ersten Angriffe kommen mit etwas Abstand
     en.atkTimer = 3 + Math.random() * 2.5;
     if (type === 'boss' && kind === 5) makeWarden(en);
@@ -335,9 +337,8 @@ function storyCleared(n) {
   record(n + 1);
   learnArea();
   const s = state.story;
-  s.streak += areaXp(n, s.far);
   s.far = Math.max(s.far, n);
-  change(x => { x.res = s.res; x.xp = s.streak; x.far = s.far; });
+  change(x => { x.res = s.res; x.xp = s.streak; x.xpv = 2; x.far = s.far; });
   const boss = isBossArea(n);
   player.hp = Math.min(player.maxHp, player.hp + Math.round(player.maxHp * (boss ? 1 : 0.35)));
   sfx.levelUp();
@@ -353,7 +354,7 @@ function storyCleared(n) {
     const camp = buildCamp(areaAt(s, n - 1));
     camp.armed = false;
     change(x => { x.point = n; x.seed = s.seed; });
-    text = `${bossName(n)} besiegt! An der Partikelquelle kannst du rasten und speichern.`;
+    text = `${bossName(n)} besiegt! An der Partikelquelle kannst du rasten und speichern.${s.fork ? ' Danach hast du die Wahl zwischen zwei Toren.' : ''}`;
     showToast(text);
   }
   // Zwischen den Stufen erwacht je ein Mal
@@ -374,10 +375,10 @@ function storyCleared(n) {
     if (stage >= 3) openPragungModal(false, null);
   }
   if (n === 15) twistStory();
-  if (n === 10) kalStory();
+  if (placeOf(n) === 10) kalStory();
   if (n === 30) endStory();
   // Trophäe des Bosses: ab jetzt im Editor wählbar
-  const won = Object.keys(TROPHIES).find(id => TROPHIES[id].area === n);
+  const won = Object.keys(TROPHIES).find(id => TROPHIES[id].area === placeOf(n));
   if (won && unlockTrophy(won)) setTimeout(() => showToast(`Trophäe: ${TROPHIES[won].name} · im Editor wählbar`), 5200);
   // Tiefe Zonen: jeder Boss gibt das nächste Sammelteil
   const found = boss && n >= DEEP_FROM ? unlockDeep() : null;
@@ -525,7 +526,7 @@ export function damageEnemy(en, dmg, kind = 'normal', kbX = 0, kbZ = 0, isBonus 
     if (en.extra) removeRule(en);
     player.stats.kills++;
     onKill(en);
-    if (state.story) state.story.res += killValue(en, state.story.area);
+    if (state.story) { state.story.res += killValue(en, state.story.area); if (en.xp) gainXp(state.story, state.story.area + 1, en.xp); }
     addResonanz(28, () => openPragungModal(true, null), spawnBurst);
     if (!en.model.shatter) spawnBurst(en.x, 1.2, en.z, en.isEcho ? 0xc084fc : 0xf97316, 16, 6.8, 0.5, 3);
     if (en.dome) { en.model.group.remove(en.dome); en.dome = null; }
@@ -1510,7 +1511,9 @@ export function updateCombatStep(dt) {
   player.swing = Math.max(0, (player.swing || 0) - dt);
   const fusing = state.fusion && state.fusion.phase === 'fuse';
   const moveSpeed = Math.hypot(player.vx, player.vz);
+  const turned = player.angle - (player.lastAngle ?? player.angle); player.lastAngle = player.angle;
   Object.assign(player.model.pose, {
+    turn: dt > 0 ? Math.atan2(Math.sin(turned), Math.cos(turned)) / dt : 0,
     back: moveSpeed > 0.5 && (player.vx * Math.sin(player.angle) + player.vz * Math.cos(player.angle)) / moveSpeed < -0.35,
     speed: player.dashTimer > 0 || player.glideT > 0 ? 0 : Math.hypot(player.vx, player.vz),
     swing: player.swing > 0 ? 1 - player.swing / player.swingMax : -1, dir: player.swingDir || 1, heavy: !!player.swingHeavy, anim: player.swingAnim,
@@ -1649,7 +1652,7 @@ export function updateCombatStep(dt) {
   updateFormations(dt, currentEval);
   updateSymbiose(dt, symApi());
   if (state.gameMode === 'story') {
-    updateStory(dt, { spawnPack, cleared: storyCleared });
+    updateStory(dt, { spawnPack, cleared: storyCleared, gate: gateStory, route: (acts, turns) => change(x => { x.acts = acts; x.turns = turns; }) });
     if (state.story) updateFragments(dt, { pickup: (f, n, bonus) => { sfx.pickup(); spawnFct(`✦ +${bonus}`, player.x, 2.9, player.z, '#fde68a', 18); showToast(`✦ Fragment ${n}/12 gesichert: „${f.title}“`); } });
     updateCamp(dt, { rest: openRest, pickup: v => { sfx.pickup(); spawnFct(`✦ ${v} zurück!`, player.x, 2.9, player.z, '#c4b5fd', 18); } });
     if (state.gameState !== 'playing') return; // Prägung oder Sieg unterbrechen den Schritt

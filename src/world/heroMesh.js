@@ -139,7 +139,8 @@ export function buildHeroMesh(evalDef) {
   const armR = skel.at('LeftArm'), armL = skel.at('RightArm'), legR = skel.at('LeftUpLeg'), legL = skel.at('RightUpLeg');
   const joints = {
     hips: skel.at('Hips'), spine: skel.at('Spine'), chest: skel.at('Spine02'), head: skel.at('Head'), armR, armL,
-    foreR: skel.at('LeftForeArm'), foreL: skel.at('RightForeArm'), legR, legL, kneeR: skel.at('LeftLeg'), kneeL: skel.at('RightLeg')
+    foreR: skel.at('LeftForeArm'), foreL: skel.at('RightForeArm'), legR, legL, kneeR: skel.at('LeftLeg'), kneeL: skel.at('RightLeg'),
+    footR: skel.at('LeftFoot'), footL: skel.at('RightFoot')
   };
   const hipsY = joints.hips.position.y;
   const anim = { speed: 0, swing: -1, dir: 1, heavy: false, charge: 0, block: false, glide: 0, dash: false, stun: false };
@@ -149,7 +150,8 @@ export function buildHeroMesh(evalDef) {
     const dt = Math.min(0.05, last ? (now - last) / 1000 : 0.016); last = now;
     const playing = state.gameState === 'playing';
     const s = playing ? { ...anim, time: now / 1000 } : { speed: 0, swing: -1, time: now / 1000 };
-    stepPose(current, targetPose(s, memory, dt), dt, s.swing >= 0);
+    const goal = targetPose(s, memory, dt);
+    stepPose(current, goal, dt, s.swing >= 0, memory.run);
     for (const k in joints) joints[k].rotation.set(current[k][0], current[k][1], current[k][2]);
     joints.hips.position.y = hipsY + current.hips[3];
     // Ab Mitte 50 leicht gebeugt

@@ -1,7 +1,7 @@
 // Comic-Karte am oberen Rand. Vor Bossen wird abgedunkelt und kurz angehalten.
 import { state } from '../state.js';
 import { save, change } from '../progress.js';
-import { SPEAKERS, MILESTONES, REACTIONS, TWIST, KAL_FREE, ENDING, actFor, bossName, portrait, restLine, FRAGMENTS, BOSS_TIPS, KAL_HELP, bossKind } from '../data/storyData.js';
+import { SPEAKERS, MILESTONES, REACTIONS, TWIST, KAL_FREE, ENDING, actFor, bossName, portrait, restLine, FRAGMENTS, BOSS_TIPS, KAL_HELP, bossKind, placeOf, ACTS, GATES } from '../data/storyData.js';
 
 let timer = 0, paused = false;
 const el = () => document.getElementById('vignette');
@@ -37,7 +37,8 @@ function card(head, [who, text], hint, boss) {
 // Welche Stimme passt gerade? Meilenstein vor Ereignis vor Stimmung.
 export function pickLine(n, boss, m, hasOrb, rng = Math.random) {
   const tries = boss && m.bossTry?.n === n ? m.bossTry.count : 0;
-  if (MILESTONES[n] && !m.seen.includes(n)) return { line: MILESTONES[n], seen: n };
+  const place = placeOf(n);
+  if (MILESTONES[place] && !m.seen.includes(place)) return { line: MILESTONES[place], seen: place };
   if (m.died && hasOrb) return { line: REACTIONS.orb, used: ['died', 'inkLost'] };
   if (tries > 0) return { line: REACTIONS.retry, used: ['died'] };
   for (const key of ['inkLost', 'died', 'symbiose', 'inked', 'marked']) if (m[key]) return { line: REACTIONS[key], used: key === 'inkLost' ? [key, 'died'] : [key] };
@@ -69,11 +70,14 @@ export const clearSmallStory = () => { if (el()?.className === 'vg-small') hideS
 // Im Endkampf meldet sich Kal
 export const kalHelp = i => card('FUNK · KAL', KAL_HELP[i], '', false);
 
-// Halbzeit: nach dem Fall des Riegels kommt das Signal durch
+// An einem der zwei Tore: wohin geht es hier?
+export const gateStory = act => card(`WEG · ${ACTS[act].place.toUpperCase()}`, GATES[act][0], `Spur: ${GATES[act][1]}`, false);
+
+// Halbzeit: nach dem dritten Boss kommt das Signal durch
 export function twistStory() {
   if (mem().seen.includes('twist')) return;
   keep(st => { st.seen.push('twist'); });
-  card('FUNK · NEUES SIGNAL', TWIST, 'Von jenseits der Hochbrücke', false);
+  card('FUNK · NEUES SIGNAL', TWIST, 'Aus der Mitte der Stadt', false);
 }
 
 export function kalStory() {
@@ -114,7 +118,7 @@ export function openArchive() {
   const box = document.getElementById('archive'), found = save().story?.fragments || [];
   const entry = f => found.includes(f.id)
     ? `<article style="--who:${SPEAKERS[f.who][1]}">${face(f.who)}<div><h3>${f.title}</h3>${f.lines.map(l => `<p>${l}</p>`).join('')}</div></article>`
-    : `<article class="arc-missing"><div><h3>Fragment ${f.id}</h3><p>Noch verschollen · Gebiet ${f.area}${f.area % 5 === 0 ? ' (Boss)' : ''}</p></div></article>`;
+    : `<article class="arc-missing"><div><h3>Fragment ${f.id}</h3><p>Noch verschollen · ${ACTS[Math.floor((f.area - 1) / 5)].place}${f.area % 5 === 0 ? ' (Boss)' : ''}</p></div></article>`;
   box.innerHTML = `<div class="arc-sheet"><header><b>Funk-Archiv ${found.length}/${FRAGMENTS.length}</b><button id="btnArchiveClose">Schließen</button></header>
     <div class="arc-list">${FRAGMENTS.map(entry).join('')}<div class="arc-note">Verpasste Fragmente holst du dir in den Tiefen Zonen von den Bossen.</div></div></div>`;
   box.className = '';

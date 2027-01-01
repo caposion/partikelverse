@@ -15,8 +15,28 @@ function track(keys, p) {
 export const restPose = () => ({
   hips: [0, 0, 0, 0], spine: [0, 0, 0], chest: [0, 0, 0], head: [0, 0, 0],
   armR: [0, 0, -0.3], armL: [0, 0, 0.27], foreR: [-0.75, 0, 0], foreL: [-0.45, 0, 0],
-  legR: [0, 0, 0.02], legL: [0, 0, -0.02], kneeR: [0.04, 0, 0], kneeL: [0.04, 0, 0]
+  legR: [0, 0, 0.02], legL: [0, 0, -0.02], kneeR: [0.04, 0, 0], kneeL: [0.04, 0, 0],
+  footR: [0, 0, 0], footL: [0, 0, 0]
 });
+
+// Ein Schrittzyklus je Bein: [Hüfte (+ = nach vorn), Knie, Neigung des Fußes gegen den Boden]. 0 = Aufsetzen
+const RUN = [[0, [0.5, 0.3, -0.12]], [0.14, [0.2, 0.62, 0]], [0.36, [-0.6, 0.22, 0.75]], [0.5, [-0.38, 1.25, 1.35]],
+  [0.66, [0.42, 1.9, 1.25]], [0.82, [1.0, 1.45, 0.3]], [0.93, [0.78, 0.6, -0.1]], [1, [0.5, 0.3, -0.12]]];
+const WALK = [[0, [0.42, 0.06, -0.2]], [0.15, [0.22, 0.28, 0]], [0.45, [-0.3, 0.1, 0.1]], [0.6, [-0.34, 0.6, 0.75]],
+  [0.74, [0.16, 1.05, 0.6]], [0.9, [0.48, 0.35, -0.1]], [1, [0.42, 0.06, -0.2]]];
+// Weiche Kurve durch alle Stützpunkte, ohne an ihnen anzuhalten (sonst wirkt der Lauf abgehackt)
+function cycle(keys, u) {
+  u -= Math.floor(u);
+  const n = keys.length - 1;
+  let i = 0; while (i < n - 1 && u > keys[i + 1][0]) i++;
+  const at = k => { const turns = Math.floor(k / n), j = k - turns * n; return [keys[j][0] + turns, keys[j][1]]; };
+  const [t0, a] = at(i - 1), [t1, b] = at(i), [t2, c] = at(i + 1), [t3, d] = at(i + 2), h = t2 - t1, x = (u - t1) / h;
+  const x2 = x * x, x3 = x2 * x;
+  return b.map((v, k) => {
+    const m1 = (c[k] - a[k]) / (t2 - t0) * h, m2 = (d[k] - v) / (t3 - t1) * h;
+    return (2 * x3 - 3 * x2 + 1) * v + (x3 - 2 * x2 + x) * m1 + (3 * x2 - 2 * x3) * c[k] + (x3 - x2) * m2;
+  });
+}
 
 // Schlagfolge: [armR.x, armR.y, armR.z, foreR.x, chest.y, spine.x, armL.x]
 // Der freie Arm (letzter Wert) bleibt unten am Körper und gleicht nur leicht aus
@@ -48,12 +68,16 @@ const swingKeys = s => {
 // Beim Zielen: Waffe auf Hüfthöhe zurückgenommen, freie Hand unten vorn
 const AIM = [0.35, 0.3, -0.42, -1.2, 0.28, 0.04, -0.3];
 
-/* s: { speed, swing (0..1, sonst -1), dir, heavy, charge 0..1, block, glide 0..1, hover, back, dash, stun, time } */
+/* s: { speed, turn (Drehung je Sekunde), swing (0..1, sonst -1), dir, heavy, charge 0..1, block, glide 0..1, hover, back, dash, stun, time } */
 export function targetPose(s, mem, dt) {
   const q = restPose(), t = s.time;
-  const w = clamp(s.speed / 4);
-  mem.phase = (mem.phase || 0) + dt * s.speed * (s.back ? -1.75 : 1.75);
-  const ph = mem.phase, sn = Math.sin(ph), cs = Math.cos(ph), breathe = Math.sin(t * 2.1);
+  // Tempo weich nachführen; r blendet vom Gehen ins Rennen
+  const follow = 1 - Math.exp(-dt * 12);
+  mem.speed = (mem.speed || 0) + (s.speed - (mem.speed || 0)) * follow;
+  mem.turn = (mem.turn || 0) + ((s.turn || 0) - (mem.turn || 0)) * follow;
+  const w = clamp(mem.speed / 2.2), r = s.back ? 0 : clamp((mem.speed - 2.4) / 2.2);
+  mem.phase = (mem.phase || 0) + dt * mem.speed / (1.7 + 1.7 * r) * (s.back ? -1 : 1);
+  const u = mem.phase, breathe = Math.sin(t * 2.1);
 
   // Stand: atmen und Gewicht verlagern
   q.chest[0] = breathe * 0.022; q.hips[3] = breathe * 0.006 * (1 - w);
@@ -62,14 +86,26 @@ export function targetPose(s, mem, dt) {
   q.armR[0] = breathe * 0.03; q.armL[0] = -breathe * 0.03;
   q.kneeR[0] = q.kneeL[0] = 0.04 + 0.05 * (1 - w);
 
-  // Laufen: Schritt, Gegenschwung der Arme, Vorlage, Auf und Ab
-  q.legR[0] += -sn * 0.72 * w - 0.06 * w; q.legL[0] += sn * 0.72 * w - 0.06 * w;
-  q.kneeR[0] += (Math.max(0, cs) * 1.35 + 0.12) * w; q.kneeL[0] += (Math.max(0, -cs) * 1.35 + 0.12) * w;
-  q.armR[0] += sn * 0.22 * w; q.armL[0] += -sn * 0.42 * w;
-  q.foreR[0] -= 0.15 * w; q.foreL[0] -= (0.35 + Math.max(0, sn) * 0.2) * w;
-  q.hips[3] += (Math.abs(cs) * 0.05 - 0.035) * w;
-  q.hips[1] = sn * 0.12 * w; q.chest[1] = -sn * 0.22 * w;
-  q.spine[0] = (s.back ? -0.07 : 0.17) * w; q.head[0] = (s.back ? 0.02 : -0.1) * w;
+  // Laufen: Knie nach vorn hoch, Ferse zum Gesäß, kurze Flugphase, Arme pendeln angewinkelt am Körper
+  const lean = (s.back ? -0.06 : 0.07 + 0.27 * r) * w, mix = (a, b) => a + (b - a) * r;
+  const leg = o => { const x = cycle(WALK, u + o), y = cycle(RUN, u + o); return x.map((v, i) => mix(v, y[i])); };
+  const right = leg(0), left = leg(0.5), stride = (right[0] - left[0]) / 1.2, beat = Math.cos((u - 0.14) * Math.PI * 4);
+  for (const [side, v, sign] of [['R', right, 1], ['L', left, -1]]) {
+    q['leg' + side][0] -= v[0] * w; q['leg' + side][2] -= sign * 0.05 * w; // Füße laufen fast auf einer Linie
+    q['knee' + side][0] += v[1] * w;
+    q['foot' + side][0] = Math.max(-0.6, Math.min(0.75, v[2] + v[0] - v[1])) * w;
+    // Der Arm schwingt gegen das gleiche Bein; der Waffenarm etwas ruhiger
+    const back = Math.max(-1, Math.min(1, v[0] / 0.8 - 0.15)), power = side === 'R' ? 0.6 : 1;
+    q['arm' + side][0] += (back * mix(0.32, 0.85) * power + 0.1 * r) * w;
+    q['arm' + side][2] += sign * mix(0.06, 0.13) * w; q['arm' + side][1] = -sign * 0.55 * r * w;
+    q['fore' + side][0] -= (mix(0.1, side === 'R' ? 0.4 : 1.1) - back * (side === 'R' ? 0.12 : 0.28) * r) * w;
+  }
+  q.hips[3] -= (mix(0.02, 0.045) + beat * mix(0.018, 0.045)) * w;
+  q.hips[1] = stride * mix(0.08, 0.16) * w; q.chest[1] = -stride * mix(0.14, 0.34) * w;
+  const bank = Math.max(-0.2, Math.min(0.2, -mem.turn * 0.035)) * r * w; // in die Kurve legen
+  q.hips[2] += bank; q.chest[2] = bank * 0.5;
+  q.spine[0] = lean; q.head[0] = -lean * 0.7; q.head[1] += stride * mix(0.06, 0.16) * w;
+  mem.run = w;
 
   const arms = v => { [q.armR[0], q.armR[1], q.armR[2], q.foreR[0]] = v; q.chest[1] += v[4]; q.spine[0] += v[5]; q.armL[0] = v[6]; q.foreL[0] = -0.95; };
 
@@ -115,9 +151,9 @@ export function targetPose(s, mem, dt) {
   return q;
 }
 
-// Gelenke weich nachführen; beim Schlag schneller, damit er nicht schwammig wirkt
-export function stepPose(cur, goal, dt, fast) {
-  const k = 1 - Math.exp(-dt * (fast ? 38 : 13));
+// Gelenke weich nachführen; beim Schlag und im Lauf schneller, damit die Bewegung nicht schwammig wirkt
+export function stepPose(cur, goal, dt, fast, run = 0) {
+  const k = 1 - Math.exp(-dt * (fast ? 38 : 13 + 25 * run));
   for (const key in cur) for (let i = 0; i < cur[key].length; i++) cur[key][i] += (goal[key][i] - cur[key][i]) * k;
   return cur;
 }

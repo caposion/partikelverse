@@ -23,11 +23,11 @@ export const ACTS = [
     ['lana', 'Das war unsere Route. Sechs Leute, eine Nacht, keine Rückkehr.'],
     ['rade', 'Hier haben beide Seiten ihre Toten liegen gelassen.'],
     ['echo', '„Relais, hört ihr uns? Die Brücke wackelt. Wir gehen trotzdem.“'],
-    ['lana', 'Der Regen stört das Signal. Aber es ist noch da. Es ist noch da.']] },
+    ['lana', 'Der Regen stört die Leitung. Bleib dran, ich hör dich noch.']] },
   { place: 'Asche-Viertel', hint: 'Verbrannter Stadtkern', pool: [
     ['rade', 'Atme flach. Was hier fliegt, war mal Beton und Partikel.'],
     ['akarin', '„Kal, hör auf! Wenn du sie öffnest, brennt das ganze Viertel!“'],
-    ['lana', 'Die Zeitstempel im Signal springen. Das gefällt mir nicht.'],
+    ['lana', 'Mein Gerät zeigt hier jede Uhrzeit auf einmal. Das gefällt mir nicht.'],
     ['rade', 'Zwei Brüder, eine Stadt. Keiner wollte nachgeben.']] },
   { place: 'Nullpunkt', hint: 'Das Zentrum des Bruchs', pool: [
     ['lana', 'Dieselben Worte. Alle vierzig Sekunden dieselben Worte.'],
@@ -42,7 +42,20 @@ export const DEEP = { place: 'Tiefe Zone', hint: 'Der Riss geht weiter auf', poo
   ['echo', '„Ist der Krieg vorbei?“'],
   ['lana', 'Neue Messwerte, tiefer als alles bisher. Sei vorsichtig.']] };
 
-export const actFor = n => ACTS[Math.floor((n - 1) / 5)] || DEEP;
+// Akt II bis V haben keine feste Reihenfolge: nach jedem Boss wählt man zwischen zwei Toren.
+// ROUTE.acts = gespielte Reihenfolge, z. B. [0, 3, 1, 4, 2, 5]; noch nicht gewählte fehlen.
+export const ROUTE = { acts: null };
+export const actIndex = n => { const k = Math.floor((n - 1) / 5); return k < 6 ? ROUTE.acts?.[k] ?? k : k; };
+// Welcher Ort der Story liegt an der n-ten Stelle des Laufs? (Stärke richtet sich nach n, Inhalt nach dem Ort)
+export const placeOf = n => (n <= 30 ? actIndex(n) * 5 + (n - 1) % 5 + 1 : n);
+export const actFor = n => ACTS[actIndex(n)] || DEEP;
+// Was man am Tor hört und sieht: Stimme, Spur des Bosses
+export const GATES = {
+  1: [['rade', 'Die Trümmerstraße. Da vorn flackert Strom ohne Leitung.'], 'Stromreste am Boden'],
+  2: [['lana', 'Da geht es runter ins Unterdeck. Ich höre Ketten.'], 'Zerrissene Ketten'],
+  3: [['lana', 'Die Hochbrücke. Da oben stürmt es, und jemand hält noch Wache.'], 'Klingenspuren im Beton'],
+  4: [['rade', 'Das Asche-Viertel. Der Boden glüht noch. Also ist er noch da.'], 'Glut am Boden']
+};
 
 // Feste Meilensteine, je Welt einmal
 export const MILESTONES = {
@@ -51,8 +64,8 @@ export const MILESTONES = {
   6: ['rade', 'Ab hier war Front. Wo der Asphalt blau reißt, hat Kal die Leitungen gesprengt.'],
   10: ['rade', 'Das da vorn ist kein Mensch mehr. Nur noch Kals Strom ohne Körper drumherum.'],
   11: ['lana', 'Acht Jahre war niemand hier unten. Die Schächte führen zur Brücke.'],
-  15: ['rade', 'Akarin hat diesen Riegel selbst abgenommen. Brich ihn auf, dann sehen wir, was oben noch steht.'],
-  16: ['lana', 'Das Signal ist echt. Es kommt aus dem Asche-Viertel. Geh über die Brücke, ich halte den Kanal.'],
+  15: ['rade', 'Akarin hat diesen Riegel selbst abgenommen. Brich ihn auf, sonst hält er noch in hundert Jahren.'],
+  16: ['lana', 'Über diese Brücke wollte mein Trupp nach Hause. Geh langsam, ich halte den Kanal.'],
   20: ['lana', 'Ich hab ein Abzeichen meines Trupps gefunden. Der Kommandant am Westkopf weiß, wo sie sind.'],
   21: ['rade', 'Akarin wollte die Stadt retten. Kal wollte verhindern, dass sie zur Waffe wird. Das ist das Ergebnis.'],
   25: ['rade', 'Drei Siegel auf einem Arm. Meine Handschrift. Er hört nicht mehr auf Schmerz. Mach es kurz.'],
@@ -73,7 +86,7 @@ export const BOSS_TIPS = { 15: 'Erst die Anker · Mit Schub durch die Balken', 2
   10: 'Nur der Echte zieht eine Stromspur · Triff ihn, bevor er zustößt'
 };
 // Tiefe Zonen (ab Gebiet 31): die sechs Bosse kehren der Reihe nach zurück, jedes Mal mit einer Zusatzregel
-export const bossKind = n => (n <= 30 ? n : (((n / 5 - 7) % 6) + 1) * 5);
+export const bossKind = n => (n <= 30 ? placeOf(n) : (((n / 5 - 7) % 6) + 1) * 5);
 export const RULE_NAMES = { feuer: 'Brennender Boden', wellen: 'Schleusenflut', diebe: 'Partikeldiebe' };
 export function deepRule(n) {
   if (n <= 30 || n % 5) return null;
@@ -81,7 +94,7 @@ export function deepRule(n) {
   const i = n / 5 - 7, rule = ['feuer', 'diebe', 'wellen'][(i + Math.floor(i / 6)) % 3];
   return rule === 'diebe' && bossKind(n) === 30 ? 'feuer' : rule; // das Siegel stiehlt schon selbst
 }
-export const bossName = n => (deepRule(n) ? `${BOSSES[bossKind(n)]} · ${RULE_NAMES[deepRule(n)]}` : BOSSES[n]);
+export const bossName = n => (deepRule(n) ? `${BOSSES[bossKind(n)]} · ${RULE_NAMES[deepRule(n)]}` : BOSSES[placeOf(n)]);
 
 // Reaktionen auf das, was gerade passiert ist
 export const REACTIONS = {
@@ -99,19 +112,21 @@ export const ENDING = [
   ['kal', '„Der Speicher ist leer. Ich hab damals geöffnet. Mein Bruder ist einfach fortgegangen.“'],
   ['lana', 'Dann ist Akarin noch irgendwo da draußen. Und diese Stadt ist nicht die einzige mit einem Speicher.']
 ];
-export const TWIST = ['lana', 'Warte. Die Störung ist weg. Da funkt jemand, jetzt, von der anderen Seite.'];
+export const TWIST = ['lana', 'Warte. Die Störung ist weg. Da funkt jemand, jetzt, mitten aus der Stadt.'];
 
 // Am Ruheort: Lana bei Aufsteigen und Speichern, Rade bei Tinte und Malen.
 // point = Gebiet des Ruheorts, m = Story-Gedächtnis, level = Charakter-Level
 export function restLine(tab, { point = 0, level = 1, canLevel = false, m = {} }) {
+  // Ist der Boss dieses Ortes schon besiegt?
+  const beat = place => { for (let n = 5; n <= Math.min(30, point); n += 5) if (placeOf(n) === place) return true; return false; };
   const turn = list => list[Math.floor(point / 5) % list.length];
   if (tab === 'level') {
     if (canLevel) return ['lana', 'Du hast genug Resonanz gesammelt. Nutz sie, bevor sie dir jemand abnimmt.'];
     if (point >= 30) return ['lana', `Die Schleife ist still. Level ${level}, und du stehst noch. Ich auch.`];
     if (point >= 25) return ['lana', 'Das Signal wiederholt sich. Ich will nicht darüber reden. Noch nicht.'];
-    if (point >= 20) return ['lana', 'Das Abzeichen kenne ich. Wir gehen weiter, ich muss wissen, wer noch lebt.'];
+    if (beat(20) && point >= 15) return ['lana', 'Das Abzeichen kenne ich. Wir gehen weiter, ich muss wissen, wer noch lebt.'];
     if (point >= 15) return ['lana', 'Das Signal hält. Sechs Leute hatte mein Trupp. Einer davon funkt.'];
-    return ['lana', turn(['Gut gemacht. Kurz durchatmen, dann weiter landeinwärts.', 'Die Sperren reagieren auf dich. Niemand hat sie je abgeschaltet.', 'Jenseits der Brücke ist es seit acht Jahren still.'])];
+    return ['lana', turn(['Gut gemacht. Kurz durchatmen, dann weiter landeinwärts.', 'Die Sperren reagieren auf dich. Niemand hat sie je abgeschaltet.', 'Hinter diesen Straßen ist es seit acht Jahren still.'])];
   }
   if (tab === 'save') {
     if (point >= 15) return ['lana', 'Stand gesichert. Ich halte den Kanal offen.'];
@@ -119,7 +134,7 @@ export function restLine(tab, { point = 0, level = 1, canLevel = false, m = {} }
   }
   if ((m.inkDeaths || 0) >= 2) return ['rade', 'Schon wieder nackte Haut. Tinte wäscht sich ab. Narben nicht.'];
   if (tab === 'tattoo') {
-    if (point >= 25) return ['rade', 'Er hat Ruhe, dank dir. Die Nadel halte ich jetzt nur noch für die Lebenden.'];
+    if (beat(25)) return ['rade', 'Er hat Ruhe, dank dir. Die Nadel halte ich jetzt nur noch für die Lebenden.'];
     if (point >= 20) return ['rade', 'Da drüben läuft mein schlechtestes Werk herum. Wenn du ihn triffst, erlös ihn.'];
     if (point >= 10) return ['rade', 'Die Siegel hat Akarin entworfen. Ich hab sie gestochen. Das ist nicht besser.'];
     return ['rade', turn(['Tinte hat ihren Preis. Jedes Mal ein bisschen mehr.', 'Halt still. Meine Hände sind ruhig, deine sollten es auch sein.'])];
