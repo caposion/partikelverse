@@ -188,10 +188,12 @@ export function die() {
     s.story.inkDeaths = (s.story.inkDeaths || 0) + (inked ? 1 : 0);
     // Tattoo-Ränge halbiert der Tod (abgerundet), Mal-Ränge bleiben
     if (s.ranks) s.ranks = Object.fromEntries(Object.entries(s.ranks).map(([k, v]) => [k, k.startsWith('t:') ? Math.floor(v / 2) : v]));
+    // Beim Wiedereinstieg öffnet der Ruheort; waren Tattoos dran, ist das erste neue frei (die Resonanz liegt ja noch draußen)
+    s.respawn = true; s.freeInk = s.freeInk || inked;
     s.res = 0; s.run = null; s.newMarks = {}; s.echo = Math.max(s.echo, p.stage);
   });
 }
 
 export function newWorld(id) {
-  writeSave(id, { ...loadSave(id), seed: null, point: 0, run: null, orb: null, newMarks: {}, story: { seen: [], pool: [], fragments: loadSave(id).story?.fragments || [] }, xp: 0, far: 0, echo: 0, woken: null, wakes: 0, best: 0 });
+  writeSave(id, { ...loadSave(id), seed: null, point: 0, run: null, orb: null, respawn: false, freeInk: false, newMarks: {}, story: { seen: [], pool: [], fragments: loadSave(id).story?.fragments || [] }, xp: 0, far: 0, echo: 0, woken: null, wakes: 0, best: 0 });
 }
