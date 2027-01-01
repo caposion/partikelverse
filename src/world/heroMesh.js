@@ -570,14 +570,15 @@ export function buildHeroMesh(evalDef) {
     weaponMesh = buildWeapon(evalDef.weaponKind, primary, made);
     weaponGroup.add(weaponMesh);
   }
+  // Ohne Tiefe: unsichtbare Hüllen dürfen die Partikel dahinter nicht verdecken
   const shieldMesh = new THREE.Mesh(
     new THREE.CylinderGeometry(0.95, 0.95, 1.2, 40, 1, true, -Math.PI * 0.38, Math.PI * 0.76),
-    new THREE.MeshBasicMaterial({ color: primary, transparent: true, opacity: 0.0, side: THREE.DoubleSide })
+    new THREE.MeshBasicMaterial({ color: primary, transparent: true, depthWrite: false, opacity: 0.0, side: THREE.DoubleSide })
   );
   shieldMesh.position.set(0, 1.2, 0.22); g.add(shieldMesh);
   const symbioseAura = new THREE.Mesh(
     new THREE.TorusGeometry(0.92, 0.045, 12, 64),
-    new THREE.MeshBasicMaterial({ color: primary, transparent: true, opacity: 0.0 })
+    new THREE.MeshBasicMaterial({ color: primary, transparent: true, depthWrite: false, opacity: 0.0 })
   );
   symbioseAura.rotation.x = Math.PI / 2; symbioseAura.position.y = 1.15; g.add(symbioseAura);
 
