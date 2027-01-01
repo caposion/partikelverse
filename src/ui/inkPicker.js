@@ -64,7 +64,7 @@ export function renderInkPicker(box, level, onPick, price = null, block = () => 
 
   const hidden = covers(openZone);
   const why = { 'kein Mal': 'Hier ist noch kein Mal. Der Tätowierer ändert nur, was schon da ist.', 'erst ausprobieren': 'Dieses Mal ist neu: erst ausprobieren, am nächsten Ruheort kannst du es überstechen.', 'Mal schläft noch': 'Das Mal hier schläft noch.' };
-  const note = closed || [why[block(openZone)] || '', price ? `Kostet ✦ ${price.cost}${poor ? ` (du hast ✦ ${price.res})` : ''}. Jedes weitere Tattoo in diesem Leben wird teurer.` : '',
+  const note = closed || [why[block(openZone)] || '', price && !price.cost ? 'Das erste Tattoo nach deinem Tod ist kostenlos.' : price ? `Kostet ✦ ${price.cost}${poor ? ` (du hast ✦ ${price.res})` : ''}. Jedes weitere Tattoo in diesem Leben wird teurer.` : '',
     hidden ? `Überdeckt: ${hidden}. Es wirkt dann nicht mehr, bis du stirbst.` : ''].filter(Boolean).join(' ');
 
   const marks = Object.entries(INKS).filter(([, ink]) => ink.zones.includes(openZone)).map(([id, ink]) => {
