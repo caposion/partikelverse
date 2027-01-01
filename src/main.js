@@ -10,6 +10,7 @@ import { initBodyButton } from './ui/bodyOverview.js';
 import { STAGE_NAMES , getAllChars } from './data/universeData.js';
 import { buildStory, areaAt, stageStreak } from './world/story.js';
 import { buildCamp } from './world/camp.js';
+import { openRest } from './ui/rest.js';
 import { closeRest } from './ui/rest.js';
 import { hideStory } from './ui/storyUi.js';
 import { loadSave, change, storyChar, hpBonus, newWorld, listSaves, awakeZones } from './progress.js';
@@ -214,7 +215,11 @@ function enterStory(saved) {
     camera.position.set(player.x, 17, player.z + 11.5);
   }
   // Nach einem Tod ist die Wahl aus dem Partikel-Gedächtnis neu zu treffen: ab Stufe 3 einmal, ab Stufe 4 zweimal
-  if (!run && player.stage >= 3) openPragungModal(false, player.stage === 4 ? () => openPragungModal(false, null) : null);
+  // Nach einem Tod geht der Ruheort von selbst auf, zum Anpassen beim Tätowierer
+  const back = saved.respawn && saved.point ? () => openRest('tattoo') : null;
+  if (saved.respawn) change(x => { x.respawn = false; });
+  if (!run && player.stage >= 3) openPragungModal(false, player.stage === 4 ? () => openPragungModal(false, back) : back);
+  else back?.();
 }
 
 // ---------- Fortsetzen & Laden ----------
