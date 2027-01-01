@@ -11,7 +11,6 @@ export const PERFECT = 0.25, BLADE = 0.18; // Zeitfenster: perfekter Block, Klin
 const BONUS = [0, 0.4, 0.5, 0.6], HOLD = 5; // Konter je Ladung, Haltbarkeit in Sekunden
 const SPAM = 0.45; // so lange zählt ein neu gedrückter Block nicht als perfekt
 
-<<<<<<< HEAD
 // Je nach Partikelform kleiner, damit man den Gegner durch den Schild sieht
 const FINE = { metall: 0.7, wasser: 0.78, rauch: 0.6, akustik: 0.9, signal: 0.85 };
 
@@ -21,23 +20,11 @@ const SLOTS = [];
   const n = row === 3 ? 4 : 6;
   for (let i = 0; i < n; i++) {
     const a = ((i + (row % 2 ? 0.5 : 0)) / (n - 0.5) - 0.5) * 1.75, r = 0.95 - Math.abs(y - 1.1) * 0.16;
-=======
-// Plätze im Schild: vier versetzte Reihen als Bogen vor dem Körper
-const SLOTS = [];
-[0.45, 0.95, 1.45, 1.95].forEach((y, row) => {
-  const n = row === 3 ? 5 : 7;
-  for (let i = 0; i < n; i++) {
-    const a = ((i + (row % 2 ? 0.5 : 0)) / (n - 0.5) - 0.5) * 1.9, r = 1.15 - Math.abs(y - 1.1) * 0.16;
->>>>>>> 6869e270502eaa2e3d4f84a59c8092c6f29feffb
     SLOTS.push([Math.sin(a) * r, y, Math.cos(a) * r]);
   }
 });
 
-<<<<<<< HEAD
 const fresh = () => ({ form: 0, dent: 0, charge: 0, left: 0, spam: 0, touched: false, time: 0, away: 0, ghost: 0 });
-=======
-const fresh = () => ({ form: 0, dent: 0, charge: 0, left: 0, spam: 0, touched: false, time: 0, away: 0 });
->>>>>>> 6869e270502eaa2e3d4f84a59c8092c6f29feffb
 let s = fresh(), rig = null, hints = 0;
 export const guardState = () => s;
 
@@ -51,11 +38,7 @@ function build(ev) {
     m.visible = false; group.add(m);
     return m;
   };
-<<<<<<< HEAD
   rig = { ev, group, shield: SLOTS.map((_, i) => make(i, 0.9 * (FINE[(i % 3 === 2 ? ev.t2 : ev.t1).id] || 1) * (ev.tier === 'high' ? 0.8 : 1))), orbit: Array.from({ length: 9 }, (_, i) => make(i, 0.95)) };
-=======
-  rig = { ev, group, shield: SLOTS.map((_, i) => make(i, 1.15)), orbit: Array.from({ length: 9 }, (_, i) => make(i, 0.95)) };
->>>>>>> 6869e270502eaa2e3d4f84a59c8092c6f29feffb
   playerGroup.add(group);
 }
 
@@ -146,7 +129,6 @@ export function showBladeParry(source, time) {
   if (source && source.ai) bind(source, 4, time);
 }
 
-<<<<<<< HEAD
 // Ausgewichen: ein Nachbild aus Partikeln bleibt stehen und verweht
 const BODY = [[0, 1.95], [-0.14, 1.75], [0.14, 1.75], [-0.38, 1.45], [0, 1.45], [0.38, 1.45], [-0.48, 1.1], [0, 1.1], [0.48, 1.1], [-0.16, 0.75], [0.16, 0.75], [-0.2, 0.4], [0.2, 0.4], [-0.24, 0.12], [0.24, 0.12]];
 export function showDodge() {
@@ -170,15 +152,6 @@ export function showBreak() {
   SLOTS.forEach(([lx, ly, lz], i) => {
     if (i % 2) return;
     const form = formOf(state.currentEval, i), m = makeParticle(state.currentEval, i), c = Math.cos(p.angle), d = Math.sin(p.angle);
-=======
-// Deckung gebrochen: der Schild zerfällt und rieselt zu Boden
-export function showBreak() {
-  const p = state.player, form = formOf(state.currentEval), y0 = groundY(p.x, p.z);
-  s.form = 0; s.charge = 0;
-  SLOTS.forEach(([lx, ly, lz], i) => {
-    if (i % 2) return;
-    const m = makeParticle(state.currentEval, i), c = Math.cos(p.angle), d = Math.sin(p.angle);
->>>>>>> 6869e270502eaa2e3d4f84a59c8092c6f29feffb
     m.position.set(p.x + lx * c + lz * d, y0 + ly, p.z - lx * d + lz * c); dynamicGroup.add(m);
     state.particles.push({ mesh: m, vx: (Math.random() - 0.5) * 2, vy: 1, vz: (Math.random() - 0.5) * 2, life: 0.7, maxLife: 0.7, grav: 11, grow: form.grow, spin: form.spin, alpha: m.userData.alpha });
   });
@@ -193,10 +166,7 @@ export function updateGuard(dt) {
   if (s.left > 0 && (s.left -= dt) <= 0) s.charge = 0;
   s.dent = Math.max(0, s.dent - dt * 5);
   if (s.away > 0) s.away -= dt;
-<<<<<<< HEAD
   if (s.ghost > 0) s.ghost -= dt;
-=======
->>>>>>> 6869e270502eaa2e3d4f84a59c8092c6f29feffb
   s.form = Math.max(0, Math.min(1, s.form + dt * (p.blocking && s.away <= 0 ? 9 : -7)));
 
   // Hell und dicht = jetzt wäre der Block perfekt. Danach nimmt der Schild die Elementfarbe an
@@ -208,11 +178,7 @@ export function updateGuard(dt) {
     const sway = Math.sin(s.time * 4 + i * 1.7) * 0.035;
     m.position.set(x * ease, 1.1 + (y - 1.1) * ease + sway, z * ease - push);
     m.material.color.setHex(flash || s.dent > 0.6 ? 0xffffff : m.userData.hex);
-<<<<<<< HEAD
     sized(m, ease * (flash ? 1.2 : 1 + s.dent * 0.3));
-=======
-    sized(m, ease * (flash ? 1.25 : 1.1 + s.dent * 0.3));
->>>>>>> 6869e270502eaa2e3d4f84a59c8092c6f29feffb
   });
 
   // Gespeicherter Konter kreist um den Schlagarm und flackert, bevor er verfällt
