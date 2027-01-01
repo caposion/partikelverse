@@ -2,20 +2,16 @@
 // Wer sie vor dem Stoß trifft, betäubt sie. Ein Trugbild entlädt sich beim Treffer.
 import { state } from '../state.js';
 import { flat } from '../world/comicStyle.js';
-import { buildCharacterMesh } from '../world/characterMesh.js';
+import { buildBoss } from '../world/bossBody.js';
+import { addBlob } from '../world/characterMesh.js';
 import { spawnFct, sfx } from '../ui/hud.js';
 import { dynamicGroup } from '../world/arena3d.js';
 import { beyond } from './bossWarden.js';
 
 const RING = 6.2, SPLIT = ['split', 'circle', 'aim'];
 
-// Durchscheinende Gestalt aus Strom, für das Original und die Trugbilder
-export function nachhallModel() {
-  const model = buildCharacterMesh({ colorHex: 0x22d3ee, accentHex: 0x67e8f9, armorColor: 0x14465c }, true, 'ghost');
-  model.group.traverse(o => { if (o.material) { o.material = o.material.clone(); o.material.transparent = true; o.material.opacity *= 0.78; } });
-  model.group.scale.setScalar(1.38);
-  return model;
-}
+// Gestalt aus Strom, für das Original und die Trugbilder
+export const nachhallModel = () => buildBoss('nachhall');
 
 export function makeNachhall(en) {
   en.nach = { phase: 'stalk', t: 2.5, clones: [], trail: [], drop: 0, hitCd: 0, seen: state.player.swingId, hp: en.hp, turn: 1 };
@@ -69,7 +65,7 @@ function split(en, p, api) {
     const a = base + k * Math.PI * 2 / 3, [x, z] = around(p, a);
     blink(api, x, z);
     if (k === mine) { en.x = x; en.z = z; n.a = a; n.lane = lane(); continue; }
-    const model = nachhallModel(); model.group.position.set(x, 0, z); dynamicGroup.add(model.group);
+    const model = nachhallModel(); addBlob(model.group, model.shadow); model.group.position.set(x, 0, z); dynamicGroup.add(model.group);
     n.clones.push({ model, x, z, a, lane: lane() });
   }
 }
@@ -168,8 +164,9 @@ export function updateNachhall(en, dt, slow, api, walk) {
       if (b.real) en.angle = face;
       else {
         o.face = face;
-        o.model.group.position.set(o.x, Math.sin(performance.now() * 0.006) * 0.08, o.z);
+        o.model.group.position.set(o.x, 0, o.z);
         o.model.group.rotation.y = face;
+        o.model.tick?.(en, dt); // gleiches Leben, gleiche Bewegung: sie verraten sich nicht
       }
       if (n.phase === 'aim') {
         const reach = Math.hypot(p.x - o.x, p.z - o.z);

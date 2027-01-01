@@ -112,7 +112,7 @@ export function buildCharacterMesh(evalDef, isEnemy = false, enemyType = 'breake
 }
 
 // Einfacher runder Fleck statt berechnetem Schatten auf schwächeren Geräten
-function addBlob(g, r = 0.62) {
+export function addBlob(g, r = 0.62) {
   const blob = new THREE.Mesh(new THREE.CircleGeometry(r, 18), new THREE.MeshBasicMaterial({ color: 0x05070b, transparent: true, opacity: 0.38, depthWrite: false }));
   blob.rotation.x = -Math.PI / 2; blob.position.y = 0.035; blob.renderOrder = -1;
   blob.userData.blob = true; blob.visible = !quality.foes;

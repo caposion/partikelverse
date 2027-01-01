@@ -126,6 +126,7 @@ export function dissolve(model, color) {
     g.rotation.y += dt * 14 * k;
     g.scale.set(s * (1 - k * 0.8), s * (1 - k * k), s * (1 - k * 0.8));
   }, false);
+  if (model.shatter) { model.shatter(addEffect); return; }
   for (let i = 0; i < 14; i++) {
     const p = shard(0.09, color);
     p.position.set(g.position.x + (Math.random() - 0.5), 0.4 + Math.random() * 1.8, g.position.z + (Math.random() - 0.5));

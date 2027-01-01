@@ -1,8 +1,8 @@
 // Bosse ab Gebiet 15. Jeder hat eine eigene Regel:
 // update = eigener Ablauf (false = normale Gegner-KI läuft weiter), filter = wie viel Schaden durchkommt
 import { state } from '../state.js';
-import { toon, flat } from '../world/comicStyle.js';
-import { buildCharacterMesh } from '../world/characterMesh.js';
+import { flat } from '../world/comicStyle.js';
+import { buildBoss } from '../world/bossBody.js';
 import { spawnFct, sfx, showToast } from '../ui/hud.js';
 import { dynamicGroup } from '../world/arena3d.js';
 import { kalHelp } from '../ui/storyUi.js';
@@ -19,24 +19,6 @@ const disc = (r, color, opacity, x, z, y = 0.08) => {
 
 // ---------- Gebiet 15: Brücken-Riegel ----------
 // Feste Sperre mit umlaufenden Balken. Erst die beiden Anker, dann der Kern.
-function barrierModel(anchor) {
-  const T = THREE(), group = new T.Group(), body = toon({ color: anchor ? 0x6b4a32 : 0x4a5568 }), dark = toon({ color: 0x1f252e });
-  const part = (geo, mat, x, y, z) => { const m = new T.Mesh(geo, mat); m.position.set(x, y, z); group.add(m); return m; };
-  if (anchor) {
-    part(new T.CylinderGeometry(0.45, 0.65, 2.0, 8), body, 0, 1.0, 0);
-    part(new T.OctahedronGeometry(0.42, 0), flat(0xffd23f), 0, 2.25, 0);
-    part(new T.CylinderGeometry(0.75, 0.85, 0.3, 8), dark, 0, 0.15, 0);
-  } else {
-    part(new T.BoxGeometry(3.6, 2.2, 1.3), body, 0, 1.1, 0);
-    [-1.95, 1.95].forEach(x => part(new T.BoxGeometry(0.6, 2.9, 1.6), dark, x, 1.45, 0));
-    [0.55, 1.65].forEach(y => part(new T.BoxGeometry(3.7, 0.22, 1.42), toon({ color: 0xd9a017 }), 0, y, 0));
-    part(new T.SphereGeometry(0.55, 16, 12), flat(0x67e8f9), 0, 1.15, 0.6);
-    part(new T.SphereGeometry(0.55, 16, 12), flat(0x67e8f9), 0, 1.15, -0.6);
-  }
-  const limb = () => { const o = new T.Group(); group.add(o); return o; };
-  return { group, torsoMat: body, armL: limb(), armR: limb(), legL: limb(), legR: limb() };
-}
-
 const fixed = en => { en.x = en.home[0]; en.z = en.home[1]; en.kx = en.kz = 0; en.react = null; en.angle = 0; en.guard = false; };
 
 const anchorCtl = {
@@ -45,14 +27,14 @@ const anchorCtl = {
 };
 
 const riegel = {
-  look: () => barrierModel(false),
+  look: () => buildBoss('riegel'),
   solo: true,
   make(en, area, ctx) {
     const [cx, cz] = [area.cx, area.cz];
     Object.assign(en, { x: cx, z: cz, home: [cx, cz], r: 2.1, spd: 0, foe: 'riegel' });
     state.covers.forEach(c => { if (c.alive && Math.hypot(c.x - cx, c.z - cz) < 7.5) ctx.breakCover(c); });
     const anchors = [-4.6, 4.6].map(dx => {
-      const a = ctx.spawn('breaker', cx + dx, cz + 1.8, Math.round(en.maxHp * 0.22), () => barrierModel(true));
+      const a = ctx.spawn('breaker', cx + dx, cz + 1.8, Math.round(en.maxHp * 0.22), () => buildBoss('anker'));
       Object.assign(a, { home: [cx + dx, cz + 1.8], r: 0.8, spd: 0, shieldActive: false, foe: 'riegel', ctl: anchorCtl });
       return a;
     });
@@ -106,7 +88,7 @@ const riegel = {
 // ---------- Gebiet 20: Brücken-Kommandant ----------
 // Duelliert sich. Wer dreimal hintereinander gleich angreift (Haltung + leicht/schwer), wird gekontert.
 const kommandant = {
-  look: () => commanderModel(),
+  look: () => buildBoss('kommandant'),
   make(en) {
     en.foe = 'kommandant'; en.cd *= 0.55; en.spd *= 1.15; en.shieldActive = false;
     en.boss = { sig: '', n: 0, swing: -1, blocked: false };
@@ -134,24 +116,13 @@ const kommandant = {
   remove() {}
 };
 
-function commanderModel() {
-  const T = THREE(), model = buildCharacterMesh({ colorHex: 0x6b7f3a, accentHex: 0xffd23f, armorColor: 0x252b1c }, true, 'boss');
-  const cape = new T.Mesh(new T.PlaneGeometry(1.0, 1.5, 1, 1), new T.MeshToonMaterial({ color: 0x8f2d2d, side: T.DoubleSide }));
-  cape.position.set(0, 1.25, -0.42); cape.rotation.x = 0.16; model.group.add(cape);
-  return model;
-}
-
 // ---------- Gebiet 25: Der Ausgebrannte ----------
 // Spürt nichts, solange drei Siegel an seinem Arm sitzen. Der Boden brennt weiter.
 const ausgebrannte = {
-  look: () => buildCharacterMesh({ colorHex: 0x3f3a36, accentHex: 0xff7a1f, armorColor: 0x1a1513 }, true, 'boss'),
+  look: () => buildBoss('ausgebrannt'),
   make(en) {
-    const T = THREE();
     en.foe = 'ausgebrannte'; en.shieldActive = false;
-    const seals = [0, 1, 2].map(i => {
-      const m = new T.Mesh(new T.TorusGeometry(0.42, 0.085, 8, 24), flat(0xffe066));
-      m.rotation.x = Math.PI / 2; m.position.set(0, -0.28 - i * 0.27, 0.05); en.model.armR.add(m); return m;
-    });
+    const seals = en.model.seals; // sitzen schon am Modell
     en.boss = { seals, poise: 0, gate: 0, swing: -1, fires: [], drop: 1, volley: 5, hitCd: 0 };
     showToast('Brich die drei Siegel an seinem Arm: mit schweren Schlägen.');
   },
@@ -205,20 +176,6 @@ const ausgebrannte = {
 // Kämpft wie du in drei Haltungen und holt sich liegende Partikel. Hol sie vorher zurück.
 const HUES = [0xdbe3ee, 0x22d3ee, 0xf97316], NAMES = ['KERN', 'BALANCE', 'ÜBERZUG'];
 
-function sealModel() {
-  const T = THREE(), model = buildCharacterMesh({ colorHex: 0xe8e2d0, accentHex: 0x60a5fa, armorColor: 0x2b3350 }, true, 'boss');
-  const halo = new T.Group(); halo.position.set(0, 2.3, -0.35);
-  const mat = flat(0xdbe3ee);
-  halo.add(new T.Mesh(new T.TorusGeometry(0.75, 0.07, 8, 32), mat));
-  for (let i = 0; i < 6; i++) {
-    const s = new T.Mesh(new T.OctahedronGeometry(0.14, 0), mat);
-    s.position.set(Math.cos(i * 1.047) * 0.75, Math.sin(i * 1.047) * 0.75, 0); halo.add(s);
-  }
-  model.group.add(halo); model.group.scale.setScalar(1.55);
-  model.halo = halo; model.haloMat = mat;
-  return model;
-}
-
 export const heldParticles = () => state.motes.reduce((n, m) => n + (m.held ? m.amount : 0), 0);
 
 export function release(en, say) {
@@ -232,7 +189,7 @@ export function release(en, say) {
 }
 
 const siegel = {
-  look: sealModel,
+  look: () => buildBoss('siegel'),
   solo: true,
   make(en, area) {
     const deep = area.i >= 30;

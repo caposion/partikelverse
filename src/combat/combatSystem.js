@@ -32,7 +32,9 @@ import { discover } from '../data/book.js';
 import { loadArena, makeLayout } from '../world/arenaGen.js';
 import { makeParticle, formOf } from '../world/particleForm.js';
 import { showStageBanner, showToast } from '../ui/hud.js';
-import { buildCharacterMesh } from '../world/characterMesh.js';
+import { buildCharacterMesh, addBlob } from '../world/characterMesh.js';
+import { buildEnemyBody, enemyKind } from '../world/enemyBody.js';
+import { buildBoss } from '../world/bossBody.js';
 import { sfx, spawnFct, flashActionEl, showEndScreen } from '../ui/hud.js';
 import { note } from './memory.js';
 import { resetSenses, updateSenses, blockHit, afterHit, afterBlock, surviveDeath, onParried, onDodged, onHeavy, onKill, enemyTime } from './senses.js';
@@ -244,10 +246,12 @@ export function createEnemy(type, x, z, isEcho = false, customHp = null, small =
   }[type];
 
   const maxHp = customHp || (isEcho ? 60 : cfg.hp);
-  const model = look ? look() : buildCharacterMesh({ colorHex: cfg.col, accentHex: cfg.acc, armorColor: isEcho ? 0x3b0764 : 0x1f2937 }, true, type);
+  const kind = look ? null : enemyKind(type, small);
+  const model = look ? look() : kind ? buildEnemyBody(kind) : type === 'boss' ? buildBoss('waechter') : buildCharacterMesh({ colorHex: cfg.col, accentHex: cfg.acc, armorColor: isEcho ? 0x3b0764 : 0x1f2937 }, true, type);
   if (isEcho) {
-    model.group.traverse(o => { if (o.material) { o.material = o.material.clone(); o.material.transparent = true; o.material.opacity = 0.55; } });
+    model.group.traverse(o => { if (o.isMesh) { o.material = o.material.clone(); o.material.transparent = true; o.material.opacity = 0.55; } else if (o.material) o.material.opacity *= 0.6; });
   }
+  if (model.tick) addBlob(model.group, model.shadow);
   if (small) model.group.scale.multiplyScalar(0.66);
   model.group.position.set(x, 0, z);
   dynamicGroup.add(model.group);
@@ -261,7 +265,8 @@ export function createEnemy(type, x, z, isEcho = false, customHp = null, small =
 
   const barW = type === 'boss' ? 2.1 : 1.65;
   const hpBarBg = new THREE.Mesh(new THREE.PlaneGeometry(barW, 0.22), new THREE.MeshBasicMaterial({ color: cfg.shield && !small ? 0x0ea5e9 : 0x0f172a, side: THREE.DoubleSide }));
-  hpBarBg.position.set(0, type === 'boss' ? 3.55 : 2.75, 0);
+  const low = model.low || 0; // flache Gegner tragen Balken und Zeichen tiefer
+  hpBarBg.position.set(0, (type === 'boss' ? 3.55 : kind ? 2.95 : 2.75) - low, 0);
   model.group.add(hpBarBg);
   const hpInner = new THREE.Mesh(new THREE.PlaneGeometry(barW - 0.08, 0.14), new THREE.MeshBasicMaterial({ color: 0x0f172a, side: THREE.DoubleSide }));
   hpInner.position.set(0, 0, 0.005); hpBarBg.add(hpInner);
@@ -276,7 +281,8 @@ export function createEnemy(type, x, z, isEcho = false, customHp = null, small =
     angle: 0, model, tele, hpBar, hpBarBg, kx: 0, kz: 0, baseScale: model.group.scale.x
   };
   initEnemyAI(en);
-  if (state.gameMode === 'story' && type !== 'dummy' && type !== 'armorDummy') addBadge(en, type === 'boss' ? 4.1 : 3.3);
+  [en.shieldIcon, en.stunIcon, en.openIcon].forEach(o => { if (o && low && o !== en.openIcon) o.position.y -= low; });
+  if (state.gameMode === 'story' && type !== 'dummy' && type !== 'armorDummy') addBadge(en, (type === 'boss' ? 4.1 : kind ? 3.5 : 3.3) - low);
   state.enemies.push(en);
   return en;
 }
@@ -500,7 +506,7 @@ export function damageEnemy(en, dmg, kind = 'normal', kbX = 0, kbZ = 0, isBonus 
   addResonanz(6, () => openPragungModal(true, null), spawnBurst);
 
   sfx.hit(Math.min(1, finalDmg / 55));
-  spawnBurst(en.x, 1.2, en.z, en.isEcho ? 0xc084fc : 0xf43f5e, 6, 4.5, 0.28);
+  spawnBurst(en.x, 1.2, en.z, en.isEcho ? 0xc084fc : en.model.spark || 0xf43f5e, 6, 4.5, 0.28);
 
   // Eisen-Richtmeister: zweimal eine Schild-Phase
   if (en.type === 'boss' && !en.warden && !en.nach && !en.ctl && en.hp > 0 && !en.dome && (en.phases || 0) < 2 && en.hp <= en.maxHp * (0.66 - (en.phases || 0) * 0.33)) raiseDome(en);
@@ -521,7 +527,7 @@ export function damageEnemy(en, dmg, kind = 'normal', kbX = 0, kbZ = 0, isBonus 
     onKill(en);
     if (state.story) state.story.res += killValue(en, state.story.area);
     addResonanz(28, () => openPragungModal(true, null), spawnBurst);
-    spawnBurst(en.x, 1.2, en.z, en.isEcho ? 0xc084fc : 0xf97316, 16, 6.8, 0.5, 3);
+    if (!en.model.shatter) spawnBurst(en.x, 1.2, en.z, en.isEcho ? 0xc084fc : 0xf97316, 16, 6.8, 0.5, 3);
     if (en.dome) { en.model.group.remove(en.dome); en.dome = null; }
     en.hpBarBg.visible = false;
     sfx.down();
@@ -1703,7 +1709,7 @@ export function updateCombatStep(dt) {
       hitCover: (cov, dmg) => damageCover(cov, dmg),
       hit: (dmg, src, unblockable) => damagePlayer(dmg * enemyPower(src), false, src, unblockable),
       shoot: (src, ang) => {
-        const m = new THREE.Mesh(new THREE.SphereGeometry(0.28, 12, 10), new THREE.MeshBasicMaterial({ color: src.type === 'ghost' ? 0xc084fc : 0x22d3ee }));
+        const m = new THREE.Mesh(new THREE.SphereGeometry(0.28, 12, 10), new THREE.MeshBasicMaterial({ color: src.type === 'ghost' ? 0xc084fc : src.type === 'fluid' ? 0xff4a2a : 0x22d3ee }));
         const y = 1.05 + (src.h || 0), flight = Math.max(0.15, Math.hypot(player.x - src.x, player.z - src.z) / 14);
         m.position.set(src.x, y, src.z); dynamicGroup.add(m);
         state.projectiles.push({ fromPlayer: false, kind: src.type, mesh: m, x: src.x, z: src.z, vx: Math.sin(ang) * 14, vz: Math.cos(ang) * 14, dmg: src.dmg * enemyPower(src) * (src.type === 'ghost' ? 0.7 : 1), life: 1.6, y, vy: ((player.h || 0) + 1.05 - y) / flight });
@@ -1715,6 +1721,7 @@ export function updateCombatStep(dt) {
     en.model.group.position.y = en.h + (en.type === 'ghost' ? 0.15 + Math.sin(performance.now() * 0.004) * 0.12 : 0);
     en.model.group.position.x = en.x; en.model.group.position.z = en.z;
     en.model.group.rotation.y = en.angle;
+    en.model.tick?.(en, dt);
   });
 
   // FX cleanup

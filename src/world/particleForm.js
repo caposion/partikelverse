@@ -25,7 +25,7 @@ export function particleAlpha(ev, i) {
 }
 
 // ---------- Gemeinsames Zeichnen ----------
-const MAX = 420, LINKS = 90;
+const MAX = 800, LINKS = 90;
 let scene = null, queue = [], frame = 0, links = null;
 const pools = new Map();
 
