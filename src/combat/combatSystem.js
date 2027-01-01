@@ -45,7 +45,11 @@ import { strike as strikeArm, blockFactor, armMark, isForged } from './strikeMar
 import { legsMark, ROUTES, legsType, armType, legRoute, armRoute, updateRouting, resetRouting, inSmoke, smokeWall, pullTo } from './routing.js';
 import { initEnemyAI, updateEnemyAI, updateIcons, resolveHit, stun } from './ai.js';
 import { elementAttack, updateEffects, dissolve, addEffect, weaponTrail, throwRing } from './effects.js';
+<<<<<<< HEAD
 import { BLADE, perfectOpen, raiseGuard, lowerGuard, onBlocked, counterBonus, spendCounter, showParry, showBladeParry, showBreak, showDodge, updateGuard, resetGuard } from './guard.js';
+=======
+import { BLADE, perfectOpen, raiseGuard, lowerGuard, onBlocked, counterBonus, spendCounter, showParry, showBladeParry, showBreak, updateGuard, resetGuard } from './guard.js';
+>>>>>>> 6869e270502eaa2e3d4f84a59c8092c6f29feffb
 import { setPlayerStage, addResonanz, openPragungModal, updateWeaponVisual } from './evolution.js';
 
 const THREE = window.THREE;
