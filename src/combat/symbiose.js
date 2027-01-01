@@ -113,10 +113,22 @@ function strike(en, dmg, dx, dz, label, api) {
   [ev.t1.elem, ev.t2.elem].forEach(e => { if (en.hp > 0 && ELEMENT[e]) ELEMENT[e](en, api, mult); });
 }
 
+// Druckwelle aus Partikeln; eine dünne Linie zeigt die genaue Reichweite
 function ringFlash(x, y, z, color, radius, time) {
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(1, 0.12, 8, 40), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.95 }));
+  const ev = state.currentEval, alt = color === ev.accentHex;
+  const look = alt ? { ...ev, t1: ev.t2, colorHex: ev.accentHex } : { ...ev, accentHex: ev.colorHex };
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(1, 0.025, 6, 40), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.6 }));
   ring.rotation.x = Math.PI / 2; ring.position.set(x, y, z);
-  addEffect(ring, time, k => { const s = 0.3 + k * radius; ring.scale.set(s, s, 1); ring.material.opacity = 0.95 * (1 - k); }, false);
+  addEffect(ring, time, k => { const s = 0.3 + k * radius; ring.scale.set(s, s, 1); ring.material.opacity = 0.6 * (1 - k); }, false);
+  const count = Math.round(8 + radius * 3);
+  for (let i = 0; i < count; i++) {
+    const m = makeParticle(look, 0, 1.25), a = i / count * Math.PI * 2, alpha = m.userData.alpha, b = [m.scale.x, m.scale.y, m.scale.z];
+    addEffect(m, time, k => {
+      const s = 0.3 + k * radius, size = 1 - k * 0.45;
+      m.position.set(x + Math.cos(a) * s, y + Math.sin(a * 5) * 0.15, z + Math.sin(a) * s);
+      m.scale.set(b[0] * size, b[1] * size, b[2] * size); m.material.opacity = alpha * (1 - k * k);
+    }, false);
+  }
 }
 
 // Wirkungen auf dich und das Feld, dann die Partikel dort liegen lassen
@@ -230,9 +242,7 @@ function explode(f, api) {
   if (elems.includes('electric') || elems.includes('water')) state.puddles.forEach(pd => { if (Math.hypot(pd.x - f.x, pd.z - f.z) < RADIUS) api.puddle(pd); });
 
   [ev.colorHex, ev.accentHex].forEach((color, i) => {
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(1, 0.12, 8, 40), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.95 }));
-    ring.rotation.x = Math.PI / 2; ring.position.set(f.x, f.y - 0.5 + i * 0.6, f.z);
-    addEffect(ring, 0.45 + i * 0.12, k => { const s = 0.3 + k * RADIUS; ring.scale.set(s, s, 1); ring.material.opacity = 0.95 * (1 - k); }, false);
+    ringFlash(f.x, f.y - 0.5 + i * 0.6, f.z, color, RADIUS, 0.45 + i * 0.12);
     api.burst(f.x, 1.2, f.z, color, 16, 8, 0.6, 3);
   });
   state.shakeIntensity = Math.max(state.shakeIntensity, 0.8); state.hitstopTimer = 0.08;

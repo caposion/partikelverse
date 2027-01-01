@@ -12,6 +12,10 @@ export function moodFor(area) {
   return ['storm', 'ash', 'rift'][(act - 3) % 3];
 }
 
+const SPAN = 36;
+// Platz in der Welt behalten, auch wenn das Wetter der Figur folgt
+const wrap = v => ((v + SPAN / 2) % SPAN + SPAN) % SPAN - SPAN / 2;
+
 export function createWeather(THREE, scene, lights) {
   const { hemi, sun, warm, cool } = lights;
   const all = [hemi, sun, warm, cool];
@@ -33,7 +37,7 @@ export function createWeather(THREE, scene, lights) {
 
   function build(k) {
     while (root.children.length) { const o = root.children[0]; root.remove(o); o.geometry?.dispose?.(); o.material?.dispose?.(); }
-    const p = {};
+    const p = {}; let heap;
     if (k === 'storm') {
       p.spray = cloud(500, 0xbcd4f2, 0.09, 0.55, false);
       // Zwei Suchscheinwerfer streifen über den Boden
@@ -46,10 +50,12 @@ export function createWeather(THREE, scene, lights) {
       p.embers = cloud(150, 0xff7a2a, 0.15, 0.95, true);
     } else if (k === 'rift') {
       p.motes = cloud(260, 0x67e8f9, 0.13, 0.85, true);
-      p.shards = Array.from({ length: 26 }, (_, i) => {
-        const m = new THREE.Mesh(new THREE.OctahedronGeometry(0.18 + Math.random() * 0.34), glowMat(i % 3 ? 0x6d5ae6 : 0x22d3ee, 0.55));
-        m.position.set((Math.random() - 0.5) * 32, 1.5 + Math.random() * 6, (Math.random() - 0.5) * 32);
-        m.userData = { y: m.position.y, phase: Math.random() * 6.3 };
+      // Kleine, blasse Splitterhaufen: Kulisse, nichts zum Einsammeln
+      p.shards = Array.from({ length: 36 }, (_, i) => {
+        if (i % 4 === 0) heap = [(Math.random() - 0.5) * SPAN, 2.6 + Math.random() * 1.6, (Math.random() - 0.5) * SPAN];
+        const m = new THREE.Mesh(new THREE.OctahedronGeometry(0.05 + Math.random() * 0.07), glowMat(i % 3 ? 0x6d5ae6 : 0x22d3ee, 0.3));
+        m.scale.y = 2.2; m.rotation.z = Math.random() * 3;
+        m.userData = { x: heap[0] + Math.random() - 0.5, y: heap[1] + Math.random() - 0.5, z: heap[2] + Math.random() - 0.5, phase: Math.random() * 6.3 };
         root.add(m); return m;
       });
     }
@@ -98,7 +104,7 @@ export function createWeather(THREE, scene, lights) {
       warm.intensity = MOODS.ash.warm[1] + Math.sin(t * 5.3) * 0.12 + Math.sin(t * 2.1) * 0.1;
     } else {
       drift(parts.motes, dt, 0.7, 0.4);
-      parts.shards.forEach(s => { s.position.y = s.userData.y + Math.sin(t * 0.7 + s.userData.phase) * 0.6; s.rotation.y += dt * 0.4; s.rotation.x += dt * 0.25; });
+      parts.shards.forEach(s => { s.position.set(wrap(s.userData.x - root.position.x), s.userData.y + Math.sin(t * 0.7 + s.userData.phase) * 0.25, wrap(s.userData.z - root.position.z)); s.rotation.y += dt * 0.4; s.rotation.x += dt * 0.25; });
     }
   }
 

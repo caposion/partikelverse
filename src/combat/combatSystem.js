@@ -45,6 +45,7 @@ import { strike as strikeArm, blockFactor, armMark, isForged } from './strikeMar
 import { legsMark, ROUTES, legsType, armType, legRoute, armRoute, updateRouting, resetRouting, inSmoke, smokeWall, pullTo } from './routing.js';
 import { initEnemyAI, updateEnemyAI, updateIcons, resolveHit, stun } from './ai.js';
 import { elementAttack, updateEffects, dissolve, addEffect, weaponTrail, throwRing } from './effects.js';
+import { BLADE, perfectOpen, raiseGuard, lowerGuard, onBlocked, counterBonus, spendCounter, showParry, showBladeParry, showBreak, showDodge, updateGuard, resetGuard } from './guard.js';
 import { setPlayerStage, addResonanz, openPragungModal, updateWeaponVisual } from './evolution.js';
 
 const THREE = window.THREE;
@@ -58,7 +59,7 @@ export function spawnBurst(x, y, z, color, count = 10, speed = 5.5, life = 0.42,
   const own = ev && (color === ev.colorHex || color === ev.accentHex);
   for (let i = 0; i < count; i++) {
     if (own) {
-      const form = formOf(ev), m = makeParticle(ev, color === ev.accentHex ? 2 : i);
+      const n = color === ev.accentHex ? 2 : i, form = formOf(ev, n), m = makeParticle(ev, n);
       const a = Math.random() * Math.PI * 2, sp = speed * (0.4 + Math.random() * 0.8);
       m.position.set(x, y, z); dynamicGroup.add(m);
       state.particles.push({ mesh: m, vx: Math.cos(a) * sp, vy: upBoost * (0.5 + Math.random()), vz: Math.sin(a) * sp, life, maxLife: life, grav: form.grav, grow: form.grow, spin: form.spin, alpha: m.userData.alpha });
@@ -132,7 +133,7 @@ export function resetDynamicEntities() {
   state.story = null;
   state.learned = null;
   state.fcts.forEach(f => f.el.remove()); state.fcts = []; state.effects = [];
-  resetRouting(); resetRanks();
+  resetRouting(); resetRanks(); resetGuard();
   state.gateOpen = false;
   state.dmgEvents = []; state.lastHitVal = 0;
 }
@@ -736,8 +737,8 @@ function spawnReturn(x, y, z, color, speed = 6) {
 export function setBlock(on) {
   const { player } = state;
   if (on && !player.blocking && !(player.noBlockT > 0) && state.gameState === 'playing' && player.stunTimer <= 0 && player.pool > 5) {
-    player.blocking = true; player.blockAge = 0; sfx.init(); sfx.ui();
-  } else if (!on) player.blocking = false;
+    player.blocking = true; raiseGuard(); sfx.init(); sfx.ui();
+  } else if (!on) { if (player.blocking) lowerGuard(); player.blocking = false; }
 }
 
 // source: Angreifer oder Geschoss (für Blickrichtung), unblockable: nur Ausweichen hilft
@@ -751,25 +752,26 @@ export function damagePlayer(dmg, skipParry = false, source = null, unblockable 
       note('dodge');
       player.pool = Math.min(poolCap(), player.pool + 10);
       spawnFct('AUSGEWICHEN!', player.x, 2.8, player.z, '#7df3ff', 16);
-      onDodged(source);
+      showDodge(); onDodged(source);
     }
     return 'dodge';
   }
   const front = source && ((source.x - player.x) * Math.sin(player.angle) + (source.z - player.z) * Math.cos(player.angle)) > 0;
-  const perfect = player.blocking && front && player.blockAge < 0.25 * player.mods.blockMult;
-  const stanceParry = !skipParry && player.parryWindow > 0 && player.stance === 0;
-  const guarded = front || (source && parriesBehind() && player.blocking && player.blockAge < 0.25 * player.mods.blockMult);
-  if (!unblockable && (perfect || stanceParry || (guarded && !front))) {
+  const covered = front || (source && parriesBehind());
+  const perfect = player.blocking && covered && perfectOpen();
+  // Klingenparade: nur aus dem eigenen Schlag heraus und schwächer als der perfekte Block
+  const blade = !perfect && !skipParry && covered && player.parryWindow > 0;
+  if (!unblockable && (perfect || blade)) {
     player.stats.parries++; player.parryWindow = 0; note('parry');
-    player.pool = Math.min(poolCap(), player.pool + player.mods.parryBonus);
+    player.pool = Math.min(poolCap(), player.pool + player.mods.parryBonus * (perfect ? 1 : 0.5));
     player.poolDelay = 0;
-    addResonanz(14, () => openPragungModal(true, null), spawnBurst);
-    state.hitstopTimer = 0.09;
-    state.shakeIntensity = Math.max(state.shakeIntensity, 0.65);
+    addResonanz(perfect ? 14 : 5, () => openPragungModal(true, null), spawnBurst);
+    state.hitstopTimer = perfect ? 0.09 : 0.05;
+    state.shakeIntensity = Math.max(state.shakeIntensity, perfect ? 0.65 : 0.3);
     sfx.parry();
-    spawnFct('PARADE!', player.x, 2.8, player.z, '#38bdf8', 19);
-    spawnBurst(player.x, 1.2, player.z, 0x38bdf8, 16, 7.5, 0.42, 2.5);
-    if (source && source.ai) { stun(source, 1.6); source.openT = 4; }
+    const time = perfect ? 1.6 : 0.5, held = source && source.ai === 'stunned' ? source.t : 0;
+    if (source && source.ai) { stun(source, time); source.t = Math.max(source.t, held); if (perfect) source.openT = 4; }
+    (perfect ? showParry : showBladeParry)(source, source && source.ai ? source.t : time);
     onParry();
     onParried(routeApi());
     headParry();
@@ -780,12 +782,13 @@ export function damagePlayer(dmg, skipParry = false, source = null, unblockable 
   note('hurt');
   if (!unblockable && player.blocking && front) {
     mult *= 0.15; note('block');
-    player.pool -= dmg * 1.1 * player.mods.blockCost * player.mods.costMult * blockFactor(); player.poolDelay = 0.9;
+    player.pool -= dmg * 0.55 * player.mods.blockCost * player.mods.costMult * blockFactor(); player.poolDelay = 0.9;
     player.useX = player.x + Math.sin(player.angle) * 2; player.useZ = player.z + Math.cos(player.angle) * 2;
     sfx.metal();
-    afterBlock();
+    afterBlock(); onBlocked();
+    state.hitstopTimer = Math.max(state.hitstopTimer, 0.04);
     if (player.pool <= 0) {
-      player.pool = 0; player.blocking = false; player.stunTimer = 0.9; mult = 0.7;
+      player.pool = 0; player.blocking = false; player.stunTimer = 0.9; mult = 0.7; showBreak();
       spawnFct('DECKUNG GEBROCHEN!', player.x, 2.9, player.z, '#fbbf24', 16);
     }
   }
@@ -857,7 +860,7 @@ export function doLmbAttack(heavy = false) {
   sfx.swing(heavy);
   flashActionEl('actLmb');
 
-  if (player.stance === 0) player.parryWindow = 0.28 * player.mods.blockMult;
+  if (player.stance === 0) player.parryWindow = BLADE * player.mods.blockMult;
   if (move.guard) player.parryWindow = Math.max(player.parryWindow, move.guard * player.mods.blockMult);
 
   const stageDmgMult = player.stage === 1 ? 0.78 : player.stage === 2 ? 1.0 : player.stage === 3 ? 1.15 : 1.30;
@@ -893,7 +896,7 @@ export function doLmbAttack(heavy = false) {
     }
   }
   if (heavy && tier === 'low' && !pure) spawnVeil(player.x + dirX * 2.6, player.z + dirZ * 2.6);
-  if (coated) spawnDecal(player.x + dirX * 2.4, player.z + dirZ * 2.4, 1.3, elem === 'fire' ? 0xea580c : coatHex, 1.2);
+  if (coated) spawnDecal(player.x + dirX * 2.4, player.z + dirZ * 2.4, 1.3, coatHex, 1.2);
 
   const hasRing = player.runMarks.chest === 'ring' || player.ink?.chest === 'ring';
   if (hasRing) {
@@ -920,7 +923,7 @@ export function doLmbAttack(heavy = false) {
     if (move.shape === 'thrown') return false;
     return d <= baseRange + r && (dx * dirX + dz * dirZ) / (d || 1) >= hitCos;
   };
-  const hitEnemies = [];
+  const hitEnemies = [], counter = counterBonus();
   // Ein Treffer am einzelnen Gegner. first = false bei Folgetreffern: keine zweiten Zusatzwirkungen
   const strike = (en, first = true) => {
     const dx = en.x - player.x, dz = en.z - player.z, d = Math.hypot(dx, dz);
@@ -928,7 +931,7 @@ export function doLmbAttack(heavy = false) {
       // Nur ein erhobener Schild von vorn lässt leichte Geist-Angriffe abprallen
       const front = (Math.sin(en.angle) * -dx + Math.cos(en.angle) * -dz) / (d || 1) > -0.2;
       const shieldUp = en.type === 'armorDummy' || (en.guard && en.ai !== 'windup' && en.ai !== 'recover' && en.ai !== 'stunned');
-      if (mark !== 'spiral' && currentEval.raw.archetype === 'mind' && !heavy && shieldUp && front && en.lagTimer <= 0 && !(en.burnT > 0 || en.chillT > 0)) {
+      if (mark !== 'spiral' && currentEval.raw.archetype === 'mind' && !heavy && !counter && shieldUp && front && en.lagTimer <= 0 && !(en.burnT > 0 || en.chillT > 0)) {
         sfx.ping();
         spawnFct('ABGEPRALLT!', en.x, 2.7, en.z, '#94a3b8', 13);
         spawnBurst(en.x, 1.2, en.z, 0xe2e8f0, 5, 4, 0.2);
@@ -944,13 +947,15 @@ export function doLmbAttack(heavy = false) {
       if (en.dome && heavy && ++en.domeHits >= 3) breakDome(en);
       // Offen vom Arm, Bein oder Betäubung? Vor resolveHit prüfen, das selbst betäuben kann
       const combo = heavy ? takeCombo(en) : 1;
-      const res = resolveHit(en, heavy);
+      const res = resolveHit(en, heavy || (counter > 0 && en.guard));
       // Drall durchbohrt Schilde
       if (mark === 'spiral' && res.blocked) Object.assign(res, { blocked: false, mult: 1, label: 'DURCHBOHRT!' });
       if ((player.h || 0) - (en.h || 0) > 0.8 && !res.blocked) { res.mult *= 1.35; res.label = res.label || 'VON OBEN!'; }
       if (!res.blocked) note(heavy ? 'heavy' : 'light');
       if (res.label === 'KONTER!' || res.label === 'FLANKE!') note('opening');
       if (combo > 1 && !res.blocked) { res.mult *= combo; res.label = 'KOMBO!'; state.shakeIntensity = Math.max(state.shakeIntensity, 0.7); }
+      // Gespeicherter Konter: addiert sich, damit er mit Kombo und Betäubung nicht ausufert
+      if (counter && first && !res.blocked) { res.mult += counter; if (counterBonus()) spendCounter(en); }
       // Beim Einschlag fliegen Getroffene vom Aufschlagpunkt weg
       const away = move.shape === 'circle' ? Math.atan2(en.x - (ox + dirX * baseRange), en.z - (oz + dirZ * baseRange)) : aim;
       damageEnemy(en, baseDmg * densDmg * res.mult, dmgKind, res.blocked ? 0 : Math.sin(away) * kb, res.blocked ? 0 : Math.cos(away) * kb, res.mult > 1, res.label);
@@ -1453,8 +1458,7 @@ export function updateCombatStep(dt) {
     if (player.attackCd <= 0 && player.stanceLock <= 0) { const b = state.buffered; state.buffered = null; player.angle = b.angle; doLmbAttack(b.heavy); }
     else if (state.buffered.t <= 0) state.buffered = null;
   }
-  player.model.shieldMesh.scale.setScalar(player.blocking ? 1.15 : 1);
-  player.model.shieldMesh.material.opacity = player.blocking ? 0.55 : 0.04;
+  player.model.shieldMesh.material.opacity = 0; // der Schild besteht aus Partikeln, siehe guard.js
 
   // Auf einem Container bindet der Halt Partikel; ohne Vorrat rutschst du ab
   if (player.perch) {
@@ -1518,6 +1522,7 @@ export function updateCombatStep(dt) {
 
   playerGroup.position.set(player.x, player.h, player.z);
   updateRanks(dt);
+  updateGuard(dt);
   updateRouting(dt, routeApi());
   updateMotes(dt);
   playerGroup.rotation.y = player.angle;

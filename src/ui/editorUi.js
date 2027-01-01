@@ -18,10 +18,12 @@ import { legKey } from '../data/legMoves.js';
 import { armKey } from '../data/armMoves.js';
 import { STRIKE } from '../combat/strikeMarks.js';
 import { sfx, showToast, renderCharCards } from './hud.js';
+import { createParticleView } from './particleView.js';
 
 let draft = null;
 let focusedZone = 'rightArm';
-let particlePts = [], revealAt = 0;
+let revealAt = 0;
+const particles = createParticleView();
 let callbacks = { onStartGame: null, onReturnMenu: null };
 
 // Großer Zahlenraum: derselbe Seed zweimal ist praktisch ausgeschlossen
@@ -238,17 +240,17 @@ function renderStep2() {
     note.textContent = quick ? 'Wie dein Körper diese Partikel leitet, würfelt jetzt das Spiel.' : note.dataset.text;
   }
   const ev = evaluateChar(draft);
-  particlePts = [];
+  particles.reset();
   // Aha-Moment: erst die gewohnte Farbe, dann flammt die seltene auf
   revealAt = ev.special ? Date.now() + 1400 : 0;
   if (ev.special) setTimeout(() => {
     if (state.gameState !== 'editor' || state.editorStep !== 2 || evaluateChar(draft).dnaCode !== ev.dnaCode) return;
-    particlePts = []; sfx.levelUp(); showToast(`✦ Seltene Farbe: ${ev.special.name}`);
-    document.getElementById('edRevForm').style.color = ev.special ? ev.special.base : ev.css1;
+    particles.reset(); sfx.levelUp(); showToast(`✦ Seltene Farbe: ${ev.special.name}`);
+    document.getElementById('edRevForm').style.color = ev.css1;
     document.getElementById('edSwatch1').style.background = ev.css1;
   }, 1400);
   document.getElementById('edRevForm').textContent = ev.formName;
-  document.getElementById('edRevForm').style.color = ev.css1;
+  document.getElementById('edRevForm').style.color = ev.special ? ev.special.base : ev.css1;
   document.getElementById('edRevBind').textContent = ev.bindType;
   document.getElementById('edRevDna').textContent = ev.dnaCode;
   document.getElementById('edRevDeviation').textContent = ev.deviated
@@ -420,6 +422,8 @@ function renderLook() {
   box.classList.toggle('hidden', lookTab === 'info');
   document.getElementById('lkInfo').classList.toggle('hidden', lookTab !== 'info');
 
+  if (lookTab === 'info') renderParticleBox();
+
   const chip = (key, v, t, on) => `<button class="lk-chip ${on ? 'on' : ''}" data-look="${key}" data-value="${v}">${t}</button>`;
   const row = ([kind, key, label, x, y]) => {
     if (key === 'pattern') x = [...x, ...unlockedPatterns()];
@@ -477,57 +481,37 @@ function highlightPreviewStage(st) {
 }
 
 export function tickEditorParticleCanvas() {
-  if (state.gameState !== 'editor' || state.editorStep !== 2 || !draft) return;
-  const cv = document.getElementById('edParticleCanvas');
-  const ctx = cv.getContext('2d');
-  const rect = cv.getBoundingClientRect();
-  if (cv.width !== Math.floor(rect.width) || cv.height !== Math.floor(rect.height)) {
-    cv.width = Math.max(200, Math.floor(rect.width));
-    cv.height = Math.max(180, Math.floor(rect.height));
-  }
-  const w = cv.width, h = cv.height;
-  ctx.clearRect(0, 0, w, h);
+  if (state.gameState !== 'editor' || !draft) return;
+  const info = state.editorStep === 4 && lookTab === 'info';
+  if (state.editorStep !== 2 && !info) return;
   const ev = evaluateChar(draft);
+  particles.draw(document.getElementById(info ? 'lkParticles' : 'edParticleCanvas'), ev, !info && ev.special && Date.now() < revealAt ? ev.special.base : ev.css1);
+}
 
-  while (particlePts.length < 48) {
-    const a = Math.random() * Math.PI * 2;
-    particlePts.push({
-      x: w / 2 + Math.cos(a) * (15 + Math.random() * 68),
-      y: h / 2 + Math.sin(a) * (15 + Math.random() * 58),
-      vx: Math.cos(a) * (0.45 + Math.random()),
-      vy: ev.bindType === 'Gasförmig' ? -(0.6 + Math.random()) : Math.sin(a) * (0.45 + Math.random()),
-      life: 0, max: 55 + Math.random() * 65, sz: 2.6 + Math.random() * 4.2,
-      col: Math.random() < 0.65 ? (ev.special && Date.now() < revealAt ? ev.special.base : ev.css1) : ev.css2
-    });
-  }
+// Info-Reiter: das Partikel-Fenster aus der Evolution sitzt oben
+function buildParticleBox() {
+  const box = document.createElement('div');
+  box.innerHTML = `<style>
+#lkPartBox { position: relative; height: 170px; margin-bottom: 10px; background: #020617; border: 3px solid #0d0a0c; border-radius: 12px; overflow: hidden; }
+#lkPartBox canvas { display: block; width: 100%; height: 100%; }
+.lk-pname { position: absolute; left: 8px; top: 8px; display: flex; flex-direction: column; background: rgba(2,6,23,.85); border: 1px solid #334155; border-radius: 8px; padding: 4px 9px; pointer-events: none; }
+.lk-pname small { font-size: 9px; font-weight: 900; text-transform: uppercase; color: #94a3b8; }
+.lk-pname b { font-size: 14px; line-height: 1.2; }
+.lk-pname span { font-size: 10px; color: #cbd5e1; }
+#lkPartBind { position: absolute; right: 8px; top: 8px; font-size: 10px; font-weight: 700; color: #e2e8f0; background: rgba(15,23,42,.9); border: 1px solid #334155; border-radius: 6px; padding: 4px 8px; }
+</style><canvas id="lkParticles"></canvas>
+    <div class="lk-pname"><small>Partikel-Form</small><b id="lkPartName"></b><span id="lkPartMix"></span></div><span id="lkPartBind" class="mono"></span>`;
+  box.id = 'lkPartBox';
+  document.getElementById('lkInfo').prepend(box);
+}
 
-  if (ev.bindType === 'Fasrig') {
-    ctx.strokeStyle = ev.css1; ctx.globalAlpha = 0.3;
-    for (let i = 0; i < particlePts.length; i++) {
-      for (let j = i + 1; j < Math.min(particlePts.length, i + 4); j++) {
-        if (Math.hypot(particlePts[i].x - particlePts[j].x, particlePts[i].y - particlePts[j].y) < 78) {
-          ctx.beginPath(); ctx.moveTo(particlePts[i].x, particlePts[i].y); ctx.lineTo(particlePts[j].x, particlePts[j].y); ctx.stroke();
-        }
-      }
-    }
-  }
-
-  for (let i = particlePts.length - 1; i >= 0; i--) {
-    const p = particlePts[i]; p.life++;
-    p.x += p.vx; p.y += p.vy;
-    ctx.globalAlpha = Math.max(0, Math.sin((p.life / p.max) * Math.PI) * 0.92);
-    ctx.fillStyle = p.col;
-    ctx.beginPath();
-    if (ev.bindType === 'Kristallin') {
-      ctx.moveTo(p.x, p.y - p.sz); ctx.lineTo(p.x + p.sz * 0.7, p.y);
-      ctx.lineTo(p.x, p.y + p.sz); ctx.lineTo(p.x - p.sz * 0.7, p.y);
-    } else {
-      ctx.arc(p.x, p.y, ev.bindType === 'Gasförmig' ? p.sz * 1.85 : p.sz * 0.9, 0, Math.PI * 2);
-    }
-    ctx.fill();
-    if (p.life >= p.max) particlePts.splice(i, 1);
-  }
-  ctx.globalAlpha = 1;
+function renderParticleBox() {
+  const ev = evaluateChar(draft), set = (id, text) => { document.getElementById(id).textContent = text; };
+  particles.reset();
+  set('lkPartName', ev.formName); set('lkPartBind', ev.bindType);
+  document.getElementById('lkPartName').style.color = ev.css1;
+  const short = t => t.name.split(' /')[0];
+  set('lkPartMix', ev.t1.id === ev.t2.id ? short(ev.t1) : `${short(ev.t1)} + ${short(ev.t2)}`);
 }
 
 function finalizeChar() {
@@ -546,6 +530,7 @@ function finalizeChar() {
 
 export function initEditorUi(cbs) {
   callbacks = cbs;
+  buildParticleBox();
 
   document.getElementById('edTalent1').onchange = e => { draft.t1 = e.target.value; };
   document.getElementById('edTalent2').onchange = e => { draft.t2 = e.target.value; };

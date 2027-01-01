@@ -1,3 +1,4 @@
+import { setBtnLabel } from '../ui/btnLabel.js';
 import { refreshBody } from '../ui/rest.js';
 import { state, constructsOn } from '../state.js';
 import { STAGE_NAMES } from '../data/universeData.js';
@@ -90,9 +91,9 @@ export function syncStageVisuals() {
   ['mobArm2Btn', 'arm2Hint'].forEach(id => show(id, st >= 2 && !!armType('leftArm'))); // zweiter Arm nur tätowiert
   // Beschriftung folgt den Tätowierungen
   const text = (ids, t) => ids.forEach(id => { document.getElementById(id).textContent = t; });
-  text(['lblDash', 'mobDashLbl'], ROUTES[legsType()].leg[0]);
-  if (armType()) text(['lblArm', 'mobArmLbl'], ROUTES[armType()].arm[0]);
-  if (armType('leftArm')) text(['lblArm2', 'mobArm2Lbl'], ROUTES[armType('leftArm')].arm[0]);
+  text(['lblDash'], ROUTES[legsType()].leg[0]); setBtnLabel('mobDashLbl', ROUTES[legsType()].leg[0]);
+  if (armType()) { text(['lblArm'], ROUTES[armType()].arm[0]); setBtnLabel('mobArmLbl', ROUTES[armType()].arm[0]); }
+  if (armType('leftArm')) { text(['lblArm2'], ROUTES[armType('leftArm')].arm[0]); setBtnLabel('mobArm2Lbl', ROUTES[armType('leftArm')].arm[0]); }
   ['mobSymBtn', 'actSym'].forEach(id => show(id, st >= 4));
   document.getElementById('lockRec').classList.add('hidden'); // lose Partikel kann man immer rufen
   document.getElementById('actRec').classList.remove('locked');

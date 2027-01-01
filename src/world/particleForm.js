@@ -33,11 +33,12 @@ export const FORMS = {
 
 const TIER = { low: { size: 0.8, alpha: 0.7 }, mid: { size: 1, alpha: 0.95 }, high: { size: 1.35, alpha: 1 } };
 
-export function formOf(ev) { return FORMS[ev.t1.id] || FORMS.silikat; }
+// Jeder dritte Partikel trägt Form und Farbe des zweiten Talents
+const talentOf = (ev, i) => (i % 3 === 2 && ev.t2 ? ev.t2 : ev.t1);
+export function formOf(ev, i = 0) { return FORMS[talentOf(ev, i).id] || FORMS.silikat; }
 
-// Zweifarbig nach Farbsignatur (jeder dritte Partikel in der Zweitfarbe)
 export function makeParticle(ev, i = 0, size = 1) {
-  const id = ev.t1.id, form = formOf(ev), tier = TIER[ev.tier] || TIER.mid;
+  const id = talentOf(ev, i).id, form = formOf(ev, i), tier = TIER[ev.tier] || TIER.mid;
   if (!cache[id]) { cache[id] = form.geo(); cache[id].userData.shared = true; }
   const color = i % 3 === 2 ? ev.accentHex : ev.colorHex;
   const alpha = tier.alpha * (form.alpha || 1) * (ev.form && ev.raw.archetype === 'mind' && i % 2 ? 0.55 : 1);
@@ -52,7 +53,8 @@ export function makeParticle(ev, i = 0, size = 1) {
   m.scale.set(k * st[0], k * st[1], k * st[2]);
   if (!form.upright) m.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
   if (form.shine) {
-    const hl = new THREE.Mesh(cache[id], new THREE.MeshBasicMaterial({ color: 0xffffff }));
+    const hl = new THREE.Mesh(cache[id], new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true }));
+    hl.onBeforeRender = () => { hl.material.opacity = m.material.opacity; }; // Glanz verblasst mit
     hl.scale.setScalar(0.35); hl.position.set(0.05, 0.07, 0.06); m.add(hl);
   }
   m.userData.alpha = alpha;
