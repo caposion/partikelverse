@@ -194,6 +194,11 @@ export function die() {
   });
 }
 
+// Neue Welt heißt von vorn: Level, Resonanz, Male, Ränge und Tattoos gehen mit. Sonst ließe sich endlos hochleveln.
+// Nur die gefundenen Geschichtsfragmente bleiben.
 export function newWorld(id) {
-  writeSave(id, { ...loadSave(id), seed: null, point: 0, run: null, orb: null, respawn: false, freeInk: false, newMarks: {}, story: { seen: [], pool: [], fragments: loadSave(id).story?.fragments || [] }, xp: 0, far: 0, echo: 0, woken: null, wakes: 0, best: 0 });
+  writeSave(id, { ...fresh(), story: { seen: [], pool: [], fragments: loadSave(id).story?.fragments || [] } });
 }
+
+// Mini-Run: eigene Charaktere gehen so weit wie in der Story, neue bis Stufe 2. Die fertigen spielen alles.
+export const runCap = ch => (ch.custom ? Math.max(2, Math.min(4, loadSave(ch.id).echo || 1)) : 4);

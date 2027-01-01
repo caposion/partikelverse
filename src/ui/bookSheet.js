@@ -1,5 +1,5 @@
 // Ansicht des Entdeckungsbuchs: eine Seite je Element
-import { ELEMENTS, BOOK_MARKS, PAGE_SIZE, NEED_PATTERN, COMBO_PATTERN, COMBO_GLOW, readBook, pageCount, isFound } from '../data/book.js';
+import { ELEMENTS, BOOK_MARKS, PAGE_SIZE, NEED_PATTERN, COMBO_PATTERN, COMBO_GLOW, readBook, pageCount, isFound, feats } from '../data/book.js';
 import { helperInfo } from '../data/armMoves.js';
 import { chestInfo } from '../data/chestMoves.js';
 import { legTitle } from '../data/legMoves.js';
@@ -20,7 +20,8 @@ function nameOf(part, mark, elem) {
 function body() {
   const { combos } = readBook();
   const goal = combos < COMBO_PATTERN ? `Muster „Doppelschlag“ bei ${COMBO_PATTERN}` : combos < COMBO_GLOW ? `leuchtend bei ${COMBO_GLOW}` : 'alles freigeschaltet';
-  return `<p class="book-combos"><b>Kombos: ${combos}</b> · ${goal}</p>` + Object.entries(ELEMENTS).map(([elem, [label, pattern]]) => {
+  const won = feats().map(n => String(n).replace(/</g, '&lt;'));
+  return `<p class="book-combos"><b>Kombos: ${combos}</b> · ${goal}</p>` + (won.length ? `<p class="book-combos"><b>🏆 Boss mit Stufe 2 bezwungen:</b> ${won.join(', ')}</p>` : '') + Object.entries(ELEMENTS).map(([elem, [label, pattern]]) => {
     const n = pageCount(elem), on = open === elem;
     const next = n < NEED_PATTERN ? `Muster „${pattern}“ ab ${NEED_PATTERN}` : n < PAGE_SIZE ? `„${pattern}“ frei · leuchtend bei voller Seite` : `„${pattern}“ leuchtend frei`;
     const rows = !on ? '' : PARTS.map(([part, title]) => `<div class="book-part">${title}</div><div class="book-grid">${BOOK_MARKS[part].map(mark => {

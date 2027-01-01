@@ -3,7 +3,7 @@ import { clock, dailyLabel, recordTime, bestToday } from '../world/daily.js';
 import { showReport } from '../combat/report.js';
 import { state, MAX_WAVES, boundParticles } from '../state.js';
 import { stageProgress, nextDirName, record } from '../world/story.js';
-import { save } from '../progress.js';
+import { save, loadSave } from '../progress.js';
 import { sfx } from './audio.js';
 import { STAGE_NAMES, ARCHETYPES, PATHS, getAllChars, getCharById, deleteCustomChar } from '../data/universeData.js';
 import { evaluateChar } from '../data/dnaEngine.js';
@@ -11,6 +11,7 @@ import { camera, playerGroup } from '../world/arena3d.js';
 import { loadPlayerModel } from '../world/characterMesh.js';
 
 import { groundY } from '../world/terrain.js';
+import { recordFeat } from '../data/book.js';
 
 const THREE = window.THREE;
 
@@ -180,6 +181,26 @@ function showDaily(victory) {
   };
 }
 
+// Mini-Run mit eigenem Charakter, der noch wachsen kann: zeigen, wie knapp es war und wo es weitergeht
+function showLab(victory) {
+  document.getElementById('btnEnter')?.remove?.();
+  const ch = state.currentEval?.raw, cap = state.stageCap || 4;
+  if (state.story || state.gameMode !== 'run' || !ch?.custom || cap >= 4) return;
+  const desc = document.getElementById('endDesc'), boss = state.enemies.find(e => e.type === 'boss');
+  if (victory) {
+    const first = cap < 3 && recordFeat(ch.id, ch.name);
+    desc.textContent = `${ch.name} hat den Boss schon auf Stufe ${cap} bezwungen!${first ? ' Das steht jetzt im Entdeckungsbuch.' : ''} In der Story erwacht noch mehr.`;
+  } else {
+    const how = boss ? `Boss bei ${Math.max(1, Math.round(boss.hp / boss.maxHp * 100))} %.` : `Welle ${state.wave} von ${MAX_WAVES}.`;
+    desc.textContent = `${how} ${ch.name} ist erst auf Stufe ${cap}. In der Story erwacht mehr.`;
+  }
+  const btn = document.createElement('button'), retry = document.getElementById('btnRetry');
+  btn.id = 'btnEnter'; btn.className = 'px-5 py-2.5 rounded-xl font-black text-xs uppercase bg-amber-400 text-slate-950';
+  btn.textContent = loadSave(ch.id).seed === null ? 'Welt betreten' : 'Zur Story';
+  btn.onclick = () => window.dispatchEvent(new CustomEvent('enterstory'));
+  retry.parentElement?.insertBefore(btn, retry);
+}
+
 export function showEndScreen(victory) {
   state.gameState = victory ? 'victory' : 'defeat';
   const { player } = state;
@@ -190,6 +211,7 @@ export function showEndScreen(victory) {
     : victory
       ? 'Du hast alle 4 Wellen bis Stufe 4 (Symbiose) bezwungen!'
       : `Ausgeschieden in Welle ${state.wave}/${MAX_WAVES} auf Stufe ${player.stage}.`;
+  showLab(victory);
   document.getElementById('btnRetry').textContent = state.story ? (save().point ? 'Am Ruheort weiter' : 'Nochmal (gleiche Welt)') : 'Nochmal';
   document.getElementById('endStats').innerHTML = `
     <div class="rounded-lg bg-slate-900/90 p-2 border border-slate-700"><div class="text-slate-400">Paraden</div><div class="text-lg font-black text-sky-400">${player.stats.parries}</div></div>

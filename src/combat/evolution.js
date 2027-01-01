@@ -1,8 +1,8 @@
 import { refreshBody } from '../ui/rest.js';
-import { state } from '../state.js';
+import { state, constructsOn } from '../state.js';
 import { STAGE_NAMES } from '../data/universeData.js';
 import { praegungChoices } from './memory.js';
-import { saveRun } from '../progress.js';
+import { saveRun, save } from '../progress.js';
 import { ROUTES, legsType, armType } from './routing.js';
 import { renderInkPicker, setInk } from '../ui/inkPicker.js';
 import { sfx, showStageBanner, updateHud } from '../ui/hud.js';
@@ -85,7 +85,7 @@ export function syncStageVisuals() {
 
   // Was noch nicht freigeschaltet ist, erscheint gar nicht erst
   const show = (id, on) => { document.getElementById(id).style.display = on ? '' : 'none'; };
-  ['mobRmbBtn', 'actRmb'].forEach(id => show(id, st >= 3)); // Konstrukt ab Prägung
+  ['mobRmbBtn', 'actRmb'].forEach(id => show(id, constructsOn())); // Konstrukt ab Prägung
   ['mobArmBtn', 'armHint'].forEach(id => show(id, st >= 2 && !!armType())); // Arm-Fähigkeit ab Formung; ab gen 4 ist rechts die Waffe
   ['mobArm2Btn', 'arm2Hint'].forEach(id => show(id, st >= 2 && !!armType('leftArm'))); // zweiter Arm nur tätowiert
   // Beschriftung folgt den Tätowierungen
@@ -114,7 +114,9 @@ export function syncStageVisuals() {
 
 export function setPlayerStage(newStage, announce = true, spawnBurstFn = null) {
   const { player, currentEval } = state;
-  player.stage = Math.max(1, Math.min(4, newStage));
+  const next = Math.max(1, Math.min(4, state.gameMode === 'run' ? state.stageCap || 4 : 4, newStage));
+  if (announce && next < newStage && next === player.stage) return; // an der Grenze wird nichts erneut gefeiert
+  player.stage = next;
   player.resXp = 0;
   syncStageVisuals();
   if (announce) {
@@ -128,7 +130,7 @@ export function setPlayerStage(newStage, announce = true, spawnBurstFn = null) {
 
 export function addResonanz(amt, onStage3Training, spawnBurstFn) {
   const { player } = state;
-  if (player.stage >= 4 || state.gameMode === 'story' || state.intro) return; // Story: Stufen über Gebiete
+  if (player.stage >= (state.gameMode === 'run' ? state.stageCap || 4 : 4) || state.gameMode === 'story' || state.intro) return; // Story: Stufen über Gebiete
   player.resXp += state.gameMode === 'run' ? amt * 0.3 : amt;
   if (player.resXp >= 100) {
     player.resXp = 0;
@@ -182,7 +184,10 @@ export function openPragungModal(fromTraining = false, onWaveAdvance = null) {
   og.querySelectorAll('[data-org]').forEach(b => { b.onclick = () => finishPick(orgChoices[Number(b.dataset.org)].apply); });
 
   // Training und Mini-Run: alle Zeichen stehen offen
-  renderInkPicker(document.getElementById('tattooGrid'), 99, (zone, mark) => finishPick(p => { setInk(p, zone, mark); refreshBody(); }));
+  // Eigene Charaktere sehen im Mini-Run nur Tattoos, die sie sich in der Story erschlossen haben
+  const own = state.gameMode === 'run' && currentEval?.raw?.custom, inkLevel = own ? save().level : 99;
+  if (own) document.getElementById('tattooBox').classList.toggle('hidden', inkLevel < 2);
+  renderInkPicker(document.getElementById('tattooGrid'), inkLevel, (zone, mark) => finishPick(p => { setInk(p, zone, mark); refreshBody(); }));
 
   document.getElementById('upgradeOverlay').classList.remove('hidden');
 }

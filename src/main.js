@@ -13,7 +13,7 @@ import { buildCamp } from './world/camp.js';
 import { openRest } from './ui/rest.js';
 import { closeRest } from './ui/rest.js';
 import { hideStory } from './ui/storyUi.js';
-import { loadSave, change, storyChar, hpBonus, newWorld, listSaves, awakeZones } from './progress.js';
+import { loadSave, change, storyChar, hpBonus, newWorld, listSaves, awakeZones, runCap } from './progress.js';
 import { state } from './state.js';
 import { loadCustomChars, getCharById } from './data/universeData.js';
 import { evaluateChar, zonesToRunMarks } from './data/dnaEngine.js';
@@ -112,6 +112,7 @@ function startGame() {
 
   const story = state.gameMode === 'story', saved = story ? loadSave(state.selectedCharId) : null;
   const ch = getCharById(state.selectedCharId);
+  state.stageCap = state.gameMode === 'run' ? runCap(ch) : 4;
   const ev = evaluateChar(story ? storyChar(ch) : ch);
   state.currentEval = ev;
   const { player } = state;
@@ -276,9 +277,9 @@ function refreshStoryInfo() {
   btn.textContent = 'Neue Welt'; btn.dataset.sure = '';
   btn.classList.toggle('hidden', s.seed === null);
   btn.onclick = () => {
-    if (!btn.dataset.sure) { btn.dataset.sure = '1'; btn.textContent = 'Wirklich? Welt verwerfen'; return; }
+    if (!btn.dataset.sure) { btn.dataset.sure = '1'; btn.textContent = 'Wirklich? Alles zurück auf Level 1'; return; }
     newWorld(state.selectedCharId); refreshStoryInfo();
-    showToast('Neue Welt. Level und Male bleiben.');
+    showToast('Neuer Anfang: Level 1, ohne Resonanz, Ränge und neue Male.');
   };
 }
 
@@ -320,6 +321,7 @@ function wireUiButtons() {
   document.getElementById('btnSaveQuit').onclick = () => { closeRest(); returnToMenu('menuTitle'); };
   document.getElementById('btnStart').onclick = startGame;
   document.getElementById('btnRetry').onclick = startGame;
+  window.addEventListener('enterstory', () => { state.gameMode = 'story'; state.daily = null; startGame(); });
   document.getElementById('btnMenuToggle').onclick = openPause;
   initNav({ skip: skipIntro, book: openBook, chars: () => returnToMenu('menuChar'), title: () => returnToMenu('menuTitle') });
   addMenuButtons();
@@ -336,7 +338,11 @@ function wireUiButtons() {
   document.getElementById('btnAudioToggle').textContent = sfx.icon;
 
   document.getElementById('btnModeRun').onclick = () => chooseMode('run');
-  document.getElementById('btnModeTrain').onclick = () => chooseMode('train');
+  // Das freie Training gibt es nicht mehr; der Mini-Run bekommt die ganze Zeile
+  document.getElementById('btnModeTrain')?.remove?.();
+  document.getElementById('btnModeRun').classList.add('col-span-2');
+  const runText = document.getElementById('btnModeRun').querySelector?.('div:last-child');
+  if (runText) runText.textContent = '4 Wellen mit Boss. Probier deine Charaktere aus.';
   document.getElementById('btnModeStory').onclick = () => chooseMode('story');
   const go = (id, screen) => { document.getElementById(id).onclick = () => { sfx.init(); sfx.ui(); showMenu(screen); }; };
   go('btnPlay', 'menuMode'); 
@@ -467,7 +473,7 @@ initArena3D();
 loadArena();
 initControls();
 wireUiButtons();
-initEditorUi({ onStartGame: startGame, onReturnMenu: () => returnToMenu('menuChar') });
+initEditorUi({ onStartGame: () => { state.gameMode = 'run'; state.daily = null; startGame(); }, onReturnMenu: () => returnToMenu('menuChar') });
 
 applyDeviceMode();
 state.currentEval = evaluateChar(getCharById(state.selectedCharId));

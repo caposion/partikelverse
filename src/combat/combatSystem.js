@@ -23,7 +23,7 @@ import { updateFormations, FORM_TIME } from '../world/swarm.js';
 import { doSymbiose, updateSymbiose, SYM_COST } from './symbiose.js';
 import { launch, updateConstruct, relayHit, isBuilt } from './constructs.js';
 import { updateMotes, recallMotes, flingMotes } from './motes.js';
-import { MAX_WAVES, state, poolCap } from '../state.js';
+import { MAX_WAVES, state, poolCap, constructsOn, constructTaste } from '../state.js';
 import { scene, camera, dynamicGroup, playerGroup, aimGroup, aimArrow, aimLine, clearGroup, setGate } from '../world/arena3d.js';
 import { dailyWave } from '../world/daily.js';
 import { discover } from '../data/book.js';
@@ -533,10 +533,10 @@ export function damageEnemy(en, dmg, kind = 'normal', kbX = 0, kbZ = 0, isBonus 
         openGate();
       } else if (state.wave === 2) {
         if (player.stage < 3) setPlayerStage(3, true, spawnBurst);
-        openPragungModal(false, openGate);
+        if (player.stage < 3) openGate(); else openPragungModal(false, openGate);
       } else if (state.wave === 3) {
         if (player.stage < 4) setPlayerStage(4, true, spawnBurst);
-        openPragungModal(false, openGate);
+        if (player.stage < 3) openGate(); else openPragungModal(false, openGate);
       }
     }
   }
@@ -604,6 +604,7 @@ export function enterNextArena() {
   fade.classList.add('on'); setTimeout(() => fade.classList.remove('on'), 120);
   showStageBanner(player.stage, `ARENA ${state.wave}: ${layout.name.toUpperCase()}`);
   spawnWave(state.wave);
+  if (constructTaste()) { syncStageVisuals(); showToast('Vorgeschmack: Für den Bosskampf ist dein Konstrukt wach.'); }
 }
 
 function raiseDome(en) {
@@ -1181,7 +1182,7 @@ function spawnVeil(x, z) {
 export function doRmbConstruct() {
   const { player, currentEval } = state;
   if (state.gameState !== 'playing' || player.rmbCd > 0) return;
-  if (player.stage < 3) {
+  if (!constructsOn()) {
     sfx.ping();
     spawnFct('🔒 KONSTRUKT AB STUFE 3!', player.x, 2.6, player.z, '#fbbf24', 13);
     return;
@@ -1238,7 +1239,7 @@ export function doRecycle() {
   const { player } = state;
   if (state.gameState !== 'playing') return;
   // Lose Partikel kannst du immer rufen, Konstrukte erst ab Stufe 3
-  const active = player.stage < 3 ? [] : state.constructs.filter(c => !c.returning);
+  const active = !constructsOn() ? [] : state.constructs.filter(c => !c.returning);
   const loose = recallMotes();
   if (active.length === 0 && !loose) return;
   sfx.init(); sfx.snap(); flashActionEl('actRec');
@@ -1544,7 +1545,7 @@ export function updateCombatStep(dt) {
   state.tetherLines = [];
   for (let i = state.constructs.length - 1; i >= 0; i--) {
     const c = state.constructs[i];
-    if (player.stage < 3) c.returning = true;
+    if (!constructsOn()) c.returning = true;
     if (c.formT > 0 && !c.returning) {
       c.formT -= dt;
       c.x = player.x + c.ox; c.z = player.z + c.oz; c.mesh.position.set(c.x, (player.h || 0) + c.oy, c.z);

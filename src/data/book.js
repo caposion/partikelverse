@@ -22,7 +22,7 @@ export function readBook() {
   if (cache) return cache;
   let saved = null;
   try { saved = JSON.parse(localStorage.getItem(KEY)); } catch { /* leeres Buch */ }
-  return (cache = { found: saved?.found || {}, combos: saved?.combos || 0 });
+  return (cache = { found: saved?.found || {}, combos: saved?.combos || 0, feats: saved?.feats || {} });
 }
 const write = () => { try { localStorage.setItem(KEY, JSON.stringify(cache)); } catch { /* nur für diese Sitzung */ } };
 
@@ -61,6 +61,15 @@ export function discover(part, mark, name) {
   spawnFct(`📖 Neu: ${name}`, state.player.x, 4.1, state.player.z, '#a7f3d0', 14);
   reward(before);
 }
+
+// Den Boss im Mini-Run mit Stufe 2 bezwungen: bleibt stehen, auch wenn der Charakter gelöscht wird
+export function recordFeat(id, name) {
+  const book = readBook();
+  if (book.feats[id]) return false;
+  book.feats[id] = name; write();
+  return true;
+}
+export const feats = () => Object.values(readBook().feats);
 
 export function countCombo() {
   if (!counts()) return;

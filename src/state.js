@@ -1,6 +1,10 @@
 export const ARENA_HALF = 17;
 export const MAX_WAVES = 4;
 
+// Wer im Mini-Run noch keine Stufe 3 hat, bekommt das Konstrukt nur für den Bosskampf
+export const constructTaste = () => state.gameMode === 'run' && (state.stageCap || 4) < 3 && state.wave >= MAX_WAVES;
+export const constructsOn = () => state.player.stage >= 3 || constructTaste();
+
 export const state = {
   selectedCharId: 'jonas',
   currentEval: null,
