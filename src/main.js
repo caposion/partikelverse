@@ -352,6 +352,8 @@ function wireUiButtons() {
     if (!introSeen() && !getAllChars().some(c => c.custom)) startIntro(introHooks);
     else showMenu('menuMode');
   };
+  const help = [...(document.getElementById('menuHelp').querySelectorAll?.('p') || [])].find(p => p.textContent.startsWith('Verteidigung'));
+  if (help) help.innerHTML = '<strong class="text-lime-300">Verteidigung:</strong> BLOCK halten lässt wenig Schaden durch und sammelt einen Konter: Der nächste Treffer wird stärker und bricht die Deckung. Drückst du BLOCK erst kurz vor dem Treffer, solange der Schild hell leuchtet, ist es eine Parade: kein Schaden, der Gegner ist betäubt und der Konter sofort voll. Im KERN wehrt auch ein gut getimter Schlag ab, aber schwächer. Violette Ringe sind nicht blockbar. Ein gelber Ring unter dem Gegner ist dein Konterfenster. Treffer von hinten zählen mehr.';
   go('btnHowTo', 'menuHelp'); go('btnCloseHelp', 'menuTitle');
   go('btnBackTitle', 'menuTitle'); go('btnBackMode', 'menuMode');
 
