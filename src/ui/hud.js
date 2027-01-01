@@ -87,7 +87,8 @@ export function updateHud() {
   document.getElementById('hudBoundFill').style.width = `${Math.min(100, bPct)}%`;
   document.getElementById('hudPoolFill').style.width = `${Math.max(0, pPct)}%`;
   document.getElementById('hudWaveBadge').textContent = state.story ? `Gebiet ${state.story.area + 1} · ✦ ${state.story.res}` : state.gameMode === 'run' ? `Welle ${state.wave}/${MAX_WAVES}` : 'Training';
-  document.getElementById('hudEnemyText').textContent = state.story && !state.story.active && state.story.area > 0 ? `➤ ${state.story.fork ? 'Zwei Wege' : nextDirName(state.story)}` : state.gateOpen ? '↑ Zum Tor' : `Gegner: ${state.enemies.length}`;
+  const raider = state.enemies.find(en => en.raid);
+  document.getElementById('hudEnemyText').textContent = state.story && !state.story.active && state.story.area > 0 ? `➤ ${state.story.fork ? 'Zwei Wege' : nextDirName(state.story)}` : state.gateOpen ? '↑ Zum Tor' : raider ? `⚔ ${raider.raid.ch.name}` : `Gegner: ${state.enemies.length}`;
   document.getElementById('mobRecCount').textContent = String(state.constructs.length + state.motes.length);
 
 
@@ -207,7 +208,7 @@ export function showEndScreen(victory) {
   document.getElementById('endTitle').textContent = victory ? 'Arena gemeistert!' : 'Niederlage';
   document.getElementById('endTitle').className = `text-3xl font-black mb-2 ${victory ? 'text-emerald-400' : 'text-rose-400'}`;
   document.getElementById('endDesc').textContent = state.story
-    ? `Gefallen in Gebiet ${state.story.area + 1} auf Stufe ${player.stage}. Dein Rekord: Gebiet ${record(state.story.area + 1)}.${save().orb ? ` ✦ ${save().orb.amount} Resonanz liegt dort, wo du gefallen bist.` : ''}`
+    ? `Gefallen in Gebiet ${state.story.area + 1} auf Stufe ${player.stage}. Dein Rekord: Gebiet ${record(state.story.area + 1)}.${save().orb ? ` ✦ ${save().orb.amount} Resonanz liegt dort, wo du gefallen bist.` : ''}${state.enemies.some(en => en.raid) ? ` ${state.enemies.find(en => en.raid).raid.ch.name} zieht weiter und kommt an dieser Stelle nicht wieder.` : ''}`
     : victory
       ? 'Du hast alle 4 Wellen bis Stufe 4 (Symbiose) bezwungen!'
       : `Ausgeschieden in Welle ${state.wave}/${MAX_WAVES} auf Stufe ${player.stage}.`;

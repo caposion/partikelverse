@@ -453,7 +453,7 @@ export function updateStory(dt, api) {
     const zone = Math.floor(s.area / ZONE);
     if (zone !== s.zone) { s.zone = zone; setArenaLook({ theme: zoneTheme(s, s.area), docks: false }); setMood(moodFor(s.area)); }
     api.spawnPack(area, packFor(s.area + 1));
-  } else if (s.active && state.enemies.length === 0) {
+  } else if (s.active && !s.hold && state.enemies.length === 0) {
     s.active = false; s.cleared = s.area + 1;
     openPassage(s, s.area); s.area++;
     api.cleared(s.cleared);

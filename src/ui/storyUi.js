@@ -73,6 +73,10 @@ export const kalHelp = i => card('FUNK · KAL', KAL_HELP[i], '', false);
 // An einem der zwei Tore: wohin geht es hier?
 export const gateStory = act => card(`WEG · ${ACTS[act].place.toUpperCase()}`, GATES[act][0], `Spur: ${GATES[act][1]}`, false);
 
+// Ein früherer Charakter überfällt dich
+export const raidStory = (name, own) => card('ÜBERFALL', ['lana', `Da ist noch jemand! <b>${String(name).replace(/[<&]/g, '')}</b> hat deine Spur gefunden.`],
+  `${own ? 'Ein früherer Charakter von dir' : 'Ein Fremder'} · Ein Sieg bringt viel Erfahrung`, false);
+
 // Halbzeit: nach dem dritten Boss kommt das Signal durch
 export function twistStory() {
   if (mem().seen.includes('twist')) return;

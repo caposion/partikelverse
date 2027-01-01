@@ -44,7 +44,8 @@ export function swarmTarget(mode, id, i, t, charge, hand, st = null) {
   return [Math.cos(ang) * r, y, Math.sin(ang) * r];
 }
 
-export function buildSwarm(ev, model) {
+// foe = Gegner mit eigener Figur: er ist immer im Kampf, deine Sprünge und dein Ausholen gehen ihn nichts an
+export function buildSwarm(ev, model, foe = false) {
   const group = new THREE.Group(), id = ev.t1.id, parts = [], tmp = new THREE.Vector3();
   for (let i = 0; i < N; i++) {
     const mesh = makeParticle(ev, i, 0.72);
@@ -67,7 +68,13 @@ export function buildSwarm(ev, model) {
     const dt = Math.min(0.05, last ? Math.max(0, t - last) : 0.016); last = t;
     const playing = state.gameState === 'playing', p = state.player, pose = model.pose || {};
     let threat = 0, mode = 'orbit', charge = 0;
-    if (playing) {
+    if (playing && foe) {
+      threat = 0.8;
+      if (pose.dash) mode = 'legs';
+      else if (pose.charge > 0.05) { mode = 'arm'; charge = pose.charge; }
+      else if (pose.swing >= 0) mode = 'swing';
+      else if (pose.block) mode = 'block';
+    } else if (playing) {
       let near = 99;
       state.enemies.forEach(en => { near = Math.min(near, Math.hypot(en.x - p.x, en.z - p.z)); });
       if (pose.swing >= 0 || pose.charge > 0.05) fight = 2.5; else fight -= dt;

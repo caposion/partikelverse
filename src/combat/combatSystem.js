@@ -35,6 +35,7 @@ import { showStageBanner, showToast } from '../ui/hud.js';
 import { buildCharacterMesh, addBlob } from '../world/characterMesh.js';
 import { buildEnemyBody, enemyKind } from '../world/enemyBody.js';
 import { buildBoss } from '../world/bossBody.js';
+import { armRaid, updateRaid } from './raid.js';
 import { sfx, spawnFct, flashActionEl, showEndScreen } from '../ui/hud.js';
 import { note } from './memory.js';
 import { resetSenses, updateSenses, blockHit, afterHit, afterBlock, surviveDeath, onParried, onDodged, onHeavy, onKill, enemyTime } from './senses.js';
@@ -327,6 +328,7 @@ function spawnPack(area, basePack) {
   });
   if (state.learned && describe(state.learned)) setTimeout(() => showToast(describe(state.learned || {})), 2600);
   if (n === 1) showToast('Das Zeichen zeigt die Schwäche: ◆ Kern · ● Balance · ◯ Überzug');
+  armRaid(n);
   areaStory(n, !!pack.boss, state.enemies.length);
 }
 
@@ -1652,6 +1654,7 @@ export function updateCombatStep(dt) {
   updateFormations(dt, currentEval);
   updateSymbiose(dt, symApi());
   if (state.gameMode === 'story') {
+    updateRaid(dt, createEnemy);
     updateStory(dt, { spawnPack, cleared: storyCleared, gate: gateStory, route: (acts, turns) => change(x => { x.acts = acts; x.turns = turns; }) });
     if (state.story) updateFragments(dt, { pickup: (f, n, bonus) => { sfx.pickup(); spawnFct(`✦ +${bonus}`, player.x, 2.9, player.z, '#fde68a', 18); showToast(`✦ Fragment ${n}/12 gesichert: „${f.title}“`); } });
     updateCamp(dt, { rest: openRest, pickup: v => { sfx.pickup(); spawnFct(`✦ ${v} zurück!`, player.x, 2.9, player.z, '#c4b5fd', 18); } });
