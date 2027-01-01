@@ -12,7 +12,7 @@ const NAMES = ['Kopf', 'Brust', 'R. Arm', 'L. Arm', 'Beine'];
 const VIEWS = { all: [1.25, 4.9], head: [2.15, 1.9], torso: [1.7, 2.6], rightArm: [1.4, 3], leftArm: [1.4, 3], legs: [0.65, 3.2] };
 const COLORS = { mark: 0xfbbf24, ink: 0x22d3ee, sleep: 0x8b8b95 };
 
-let view = null, figure = null, key = '', focus = null, angle = 0.35, onPick = null, onBuy = null;
+let view = null, figure = null, key = '', focus = null, angle = 0.35, onPick = null, onBuy = null, mode = 'rank';
 const cam = { x: 0, y: 1.25, d: 4.9 };
 
 const CSS = `
@@ -24,6 +24,8 @@ const CSS = `
 .rf-chips i{display:inline-block;width:6px;height:6px;border-radius:99px;margin-right:3px;background:#334155}
 .rf-info{margin-top:6px;padding:8px 10px;border-radius:10px;background:#0f172a;border:1px solid #334155;font-size:11.5px;color:#cbd5e1}
 .rf-info b{color:#fff}
+.rf-list button{display:flex;justify-content:space-between;gap:8px;width:100%;margin-top:4px;padding:7px 8px;border-radius:8px;border:1px solid #334155;background:#111c33;color:#fff;font-size:11.5px;text-align:left}
+.rf-list span{color:#fcd34d;white-space:nowrap}
 .rf-rank{margin-top:6px;border-top:1px solid #334155;padding-top:6px}
 .rf-rank ul{list-style:none;margin:3px 0 0;padding:0}
 .rf-rank li{padding:1px 0;color:#64748b}
@@ -66,7 +68,7 @@ function setup() {
       const d = Math.hypot((v.x + 1) / 2 * r.width - mx, (1 - v.y) / 2 * r.height - my);
       if (d < bd) { bd = d; best = z; }
     });
-    select(best === focus ? null : best);
+    if (best || mode === 'rank') select(best === focus ? null : best);
   };
   return { root, canvas, chips, info, renderer, scene, camera, turn, running: false };
 }
@@ -85,6 +87,16 @@ function rankHtml() {
   return `<div class="rf-rank">Rang +${i.rank} · ${i.kind === 't' ? 'Tattoo, der Tod halbiert den Rang' : 'bleibt für immer'} · du hast ✦ ${save().res}<ul>${list}</ul>${button}</div>`;
 }
 
+// Ohne Auswahl: alle Zeichen auf einen Blick, Male und Tattoos
+function overview() {
+  const list = ZONE_IDS.map((z, n) => {
+    const i = rankInfo(z);
+    return i ? `<button data-open="${z}"><b>${NAMES[n]} · ${i.kind === 't' ? `${i.name === 'Tattoo' ? '' : `${i.name}-`}Tattoo` : i.name}</b><span>Rang ${i.rank}${i.next && !i.block ? ` ▲ ✦ ${i.cost}` : ''}</span></button>` : '';
+  }).join('');
+  return list ? `Hier levelst du <b>Male und Tattoos</b> · du hast ✦ ${save().res}<div class="rf-list">${list}</div>`
+    : 'Zieh zum Drehen, tippe auf ein Körperteil.';
+}
+
 function describe() {
   const rows = bodyRows();
   view.chips.innerHTML = rows.map((r, i) => {
@@ -92,10 +104,11 @@ function describe() {
     const dot = !r.has ? '' : `style="background:#${COLORS[ink ? 'ink' : sleeping ? 'sleep' : 'mark'].toString(16)}"`;
     return `<button data-zone="${ZONE_IDS[i]}" class="${focus === ZONE_IDS[i] ? 'on' : ''}"><i ${dot}></i>${NAMES[i]}</button>`;
   }).join('');
-  view.chips.querySelectorAll('button').forEach(b => { b.onclick = () => select(b.dataset.zone === focus ? null : b.dataset.zone); });
+  view.chips.querySelectorAll('button').forEach(b => { b.onclick = () => select(b.dataset.zone === focus && mode === 'rank' ? null : b.dataset.zone); });
   const row = focus && rows[ZONE_IDS.indexOf(focus)];
-  view.info.innerHTML = !row ? 'Zieh zum Drehen, tippe auf ein Körperteil.'
-    : `<b>${row.label}</b> · ${row.marks}${row.ability ? `<div style="margin-top:3px"><b>${row.ability.name}</b> ${row.ability.text}</div>` : ''}${rankHtml()}`;
+  view.info.innerHTML = !row ? overview()
+    : `<b>${row.label}</b> · ${row.marks}${row.ability ? `<div style="margin-top:3px"><b>${row.ability.name}</b> ${row.ability.text}</div>` : ''}${mode === 'rank' ? rankHtml() : ''}`;
+  view.info.querySelectorAll?.('[data-open]').forEach(b => { b.onclick = () => select(b.dataset.open); });
   const buy = view.info.querySelector?.('[data-rank]');
   if (buy) buy.onclick = () => {
     if (!buyRank(focus)) return;
@@ -148,11 +161,15 @@ function frame(now) {
 }
 
 // Figur oben in ein Feld des Ruheorts setzen; false, wenn der Browser das nicht kann
-export function showFigure(host, pick, bought) {
+// mode 'rank' = Male (leveln), 'ink' = Tätowierer (ändern, ohne Ränge)
+export function showFigure(host, pick, bought, next = 'rank', zone = null) {
   try {
     if (!host?.prepend) return false;
     view ??= setup();
     onPick = pick; onBuy = bought;
+    if (mode !== next) { mode = next; focus = null; }
+    if (mode === 'ink') focus = zone;
+    view.canvas.style.height = mode === 'ink' ? '180px' : '';
     host.prepend(view.root);
     build(); describe();
     if (!view.running) { view.running = true; requestAnimationFrame(frame); }
@@ -163,4 +180,4 @@ export function showFigure(host, pick, bought) {
     return false;
   }
 }
-export const resetFigure = () => { focus = null; cam.x = 0; cam.y = 1.25; cam.d = 4.9; angle = 0.35; };
+export const resetFigure = () => { mode = 'rank'; focus = null; cam.x = 0; cam.y = 1.25; cam.d = 4.9; angle = 0.35; };
