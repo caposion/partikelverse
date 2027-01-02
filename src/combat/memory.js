@@ -41,10 +41,25 @@ export function praegungChoices() {
     .sort((a, b) => m[b.key] * b.weight - m[a.key] * a.weight)
     .slice(0, 3)
     .map(s => ({ ...s, why: `Weil du so kämpfst: ${s.seen(m[s.key], m)}` }));
-  while (ranked.length < 2) ranked.push({ ...BASE, why: ranked.some(r => r.id === 'tough') ? 'Grundhärte' : 'Noch wenig Spielstil erkennbar' });
+  // Zu wenig gesehen? Narbengewebe höchstens einmal, sonst die Grundlagen jedes Kämpfers
+  if (ranked.length < 2 && !p.mods.badges.includes(BASE.title)) ranked.push({ ...BASE, why: 'Noch wenig Spielstil erkennbar' });
+  for (const id of ['flow', 'heavy']) if (ranked.length < 2 && !ranked.some(r => r.id === id)) ranked.push({ ...STYLES.find(s => s.id === id), why: 'Noch wenig Spielstil erkennbar' });
   return ranked.map((s, i) => {
     const level = p.mods.badges.filter(b => b.startsWith(s.title)).length;
     return { title: level ? `${s.title} ${'I'.repeat(level + 1)}` : s.title, desc: s.desc, why: s.why,
       apply: () => { s.apply(p); p.mods.badges.push(s.title); } };
   });
+}
+
+// Der Körper vergisst nicht: nach einem Tod gelten die gewählten Prägungen wieder
+export function restorePraegungen(titles = []) {
+  titles.forEach(t => { const s = [BASE, ...STYLES].find(x => x.title === t); if (s) { s.apply(state.player); state.player.mods.badges.push(t); } });
+}
+// Früher gab es nach einem Tod zweimal Narbengewebe ohne echte Wahl. Das wird einmalig zurückgenommen, sobald der Spielstil bekannt ist
+export function undoDoubleScar() {
+  const p = state.player, scars = p.mods.badges.filter(b => b === BASE.title).length;
+  if (scars < 2 || STYLES.filter(s => p.memory[s.key] > 0).length < 2) return false;
+  p.mods.badges = p.mods.badges.filter(b => b !== BASE.title);
+  p.maxHp -= 25 * scars; p.hp = Math.min(p.hp, p.maxHp);
+  return true;
 }

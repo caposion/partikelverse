@@ -7,6 +7,8 @@ import { inSmoke, smokeBetween } from './routing.js';
 import { updateWarden } from './bossWarden.js';
 import { updateRule } from './deepRules.js';
 import { updateNachhall } from './bossEcho.js';
+import { squadGoal, squadDone } from './squad.js';
+import { isWeakTarget, weakMult } from './weakness.js';
 
 const THREE = window.THREE;
 const RANGED = { fluid: true, ghost: true };
@@ -43,12 +45,14 @@ export function resolveHit(en, heavy) {
   const facing = (Math.sin(en.angle) * dx + Math.cos(en.angle) * dz) / d;
   if (en.ai === 'stunned' || en.ai === 'recover') return { mult: 1.7 + p.mods.counterBonus, label: 'KONTER!' };
   if (facing < -0.2) return { mult: 1.5 + p.mods.counterBonus, label: 'FLANKE!' };
+  // Falsche Haltung: weder Deckung brechen noch unterbrechen (im ersten Akt noch verziehen)
+  const wrong = (state.story?.area || 0) >= 5 && isWeakTarget(en) && weakMult(en, p.stance) < 1;
   if (en.guard) {
-    if (!heavy) { sfx.ping(); return { mult: 0.15, label: 'GEBLOCKT', blocked: true }; }
+    if (!heavy || wrong) { sfx.ping(); return { mult: 0.15, label: 'GEBLOCKT', blocked: true }; }
     stun(en, 1.1);
     return { mult: 1, label: 'DECKUNG GEBROCHEN!' };
   }
-  if (en.ai === 'windup' && (heavy || RANGED[en.type]) && en.type !== 'boss') { stun(en, 0.6); return { mult: 1.2, label: 'UNTERBROCHEN!' }; }
+  if (!wrong && en.ai === 'windup' && (heavy || RANGED[en.type]) && en.type !== 'boss') { stun(en, 0.6); return { mult: 1.2, label: 'UNTERBROCHEN!' }; }
   return { mult: 1, label: '' };
 }
 
@@ -96,6 +100,8 @@ function startAttack(en) {
   en.stuckT = 0;
   en.attacks++;
   if (en.type === 'boss') en.move = en.dome ? 'slam' : ['swing', 'lunge', 'slam'][en.attacks % 3];
+  // Panzer mischen ab dem zweiten Akt einen Stampfer ein, den man nicht blocken kann
+  else if (en.type === 'breaker') en.move = !en.small && state.gameMode === 'story' && state.wave > 5 && en.attacks % 3 === 0 ? 'slam' : 'swing';
   en.ai = 'windup'; en.windupMax = en.move === 'slam' ? 1.1 : WINDUP[en.type] * (0.85 + Math.random() * 0.4);
   // Gelernt, dass du viel ausweichst: manche Schläge kommen verzögert
   if (state.learned?.delay && Math.random() < 0.45) { en.windupMax *= 1.6; spawnFct('…', en.x, 3.0, en.z, '#c4b5fd', 16); }
@@ -148,7 +154,8 @@ export function updateEnemyAI(en, dt, slow, api) {
   // Bis Welle 2 greift genau einer an, danach höchstens ein Nah- und ein Fernkämpfer
   const story = state.gameMode === 'story';
   const attackers = state.enemies.filter(o => o !== en && (o.ai === 'engage' || o.ai === 'windup') && ((state.wave < 3 && !story) || !!RANGED[o.type] === !!ranged)).length;
-  const maxAttackers = story && !ranged ? 3 : 1; // kleine Gegner drängen zu dritt heran
+  const goal = en.ai === 'position' ? squadGoal(en, p, d) : null; // Rolle in der Gruppe
+  const maxAttackers = goal?.most ?? (story && !ranged ? 3 : 1);
 
   // Sicherheitsnetz: hängt ein Boss fern von dir an einer Deckung, bricht er sie
   if (en.type === 'boss') {
@@ -174,7 +181,8 @@ export function updateEnemyAI(en, dt, slow, api) {
       // Fernkämpfer: Abstand halten, seitlich laufen, hinter Deckung nachladen
       const cover = en.atkTimer > 0.8 && state.covers.filter(c => c.alive)
         .sort((a, b) => Math.hypot(a.x - en.x, a.z - en.z) - Math.hypot(b.x - en.x, b.z - en.z))[0];
-      if (d < 5.5) walk(en, en.x - dx / d * 4 + dz / d * en.orbit * 3, en.z - dz / d * 4 - dx / d * en.orbit * 3, speed, dt);
+      if (goal && d >= 5.5) walk(en, goal.x, goal.z, speed * goal.pace, dt);
+      else if (d < 5.5) walk(en, en.x - dx / d * 4 + dz / d * en.orbit * 3, en.z - dz / d * 4 - dx / d * en.orbit * 3, speed, dt);
       else if (cover && Math.hypot(cover.x - p.x, cover.z - p.z) > 4) {
         const cx = cover.x - p.x, cz = cover.z - p.z, cd = Math.hypot(cx, cz) || 1;
         walk(en, cover.x + cx / cd * 2.2, cover.z + cz / cd * 2.2, speed * 0.85, dt);
@@ -182,7 +190,11 @@ export function updateEnemyAI(en, dt, slow, api) {
         const a = Math.atan2(en.x - p.x, en.z - p.z) + en.orbit * 0.5;
         walk(en, p.x + Math.sin(a) * 8.5, p.z + Math.cos(a) * 8.5, speed * 0.75, dt);
       }
-      if (en.atkTimer <= 0 && d < 13 && attackers < maxAttackers && !blocked(en.x, en.z, p.x, p.z)) startAttack(en);
+      if (en.atkTimer <= 0 && d < 13 && !(goal && !goal.strike) && attackers < maxAttackers && !blocked(en.x, en.z, p.x, p.z)) startAttack(en);
+    } else if (goal) {
+      // Nahkämpfer: Platz in der Gruppe halten, auf Zeichen angreifen
+      walk(en, goal.x, goal.z, speed * goal.pace, dt);
+      if (en.atkTimer <= 0 && goal.strike && attackers < maxAttackers) { en.ai = 'engage'; en.t = 3; }
     } else {
       // Nahkämpfer: kreisen und von hinten kommen
       const now = Math.atan2(en.x - p.x, en.z - p.z), behind = p.angle + Math.PI;
@@ -229,6 +241,7 @@ export function updateEnemyAI(en, dt, slow, api) {
         api.burst(en.x, 0.4, en.z, en.move === 'slam' ? 0xa855f7 : 0xf43f5e, 10, 5.5, 0.3, 1.2);
         if (!state.decoy && d < reach && Math.abs((p.h || 0) - (en.h || 0)) < 1.2 && (en.move === 'slam' || front > 0.35)) api.hit(en.dmg * (en.move === 'slam' ? 1.3 : 1), en, en.move === 'slam');
       }
+      squadDone(en);
       if (en.ai === 'windup') { en.ai = 'recover'; en.t = en.type === 'boss' ? 1.0 : 1.2; }
       en.atkTimer = en.cd * (enraged ? 0.55 : 1) * (0.8 + Math.random() * 0.5);
       en.model.armR.rotation.x = 0.5; en.model.armL.rotation.x = 0;

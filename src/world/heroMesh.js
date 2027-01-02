@@ -151,7 +151,7 @@ export function buildHeroMesh(evalDef) {
     const playing = state.gameState === 'playing';
     const s = playing ? { ...anim, time: now / 1000 } : { speed: 0, swing: -1, time: now / 1000 };
     const goal = targetPose(s, memory, dt);
-    stepPose(current, goal, dt, s.swing >= 0, memory.run);
+    stepPose(current, goal, dt, s.swing >= 0 || s.cast >= 0, memory.run);
     for (const k in joints) joints[k].rotation.set(current[k][0], current[k][1], current[k][2]);
     joints.hips.position.y = hipsY + current.hips[3];
     // Ab Mitte 50 leicht gebeugt

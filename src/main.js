@@ -1,5 +1,6 @@
 import { quality, initQuality, setQuality, nextChoice, qualityLabel, meter } from './quality.js';
 import { startIntro, skipIntro, updateIntro, initIntroUi } from './ui/intro.js';
+import { initVault, openVault } from './vault.js';
 import { introSeen } from './data/introState.js';
 import { initNav, openPause } from './ui/nav.js';
 import { openBook } from './ui/bookSheet.js';
@@ -9,12 +10,12 @@ import { resetReport } from './combat/report.js';
 import { refreshBody } from './ui/rest.js';
 import { initBodyButton } from './ui/bodyOverview.js';
 import { STAGE_NAMES , getAllChars } from './data/universeData.js';
-import { buildStory, areaAt, stageStreak, areasToXp } from './world/story.js';
+import { buildStory, areaAt, stageStreak, areasToXp, spawnSpots } from './world/story.js';
 import { buildCamp } from './world/camp.js';
 import { openRest } from './ui/rest.js';
 import { closeRest } from './ui/rest.js';
 import { hideStory } from './ui/storyUi.js';
-import { loadSave, change, storyChar, hpBonus, newWorld, listSaves, awakeZones, runCap } from './progress.js';
+import { loadSave, change, storyChar, hpBonus, newWorld, listSaves, awakeZones, runCap, saveRun, saveMid } from './progress.js';
 import { state } from './state.js';
 import { loadCustomChars, getCharById } from './data/universeData.js';
 import { evaluateChar, zonesToRunMarks } from './data/dnaEngine.js';
@@ -28,6 +29,7 @@ import {
   resetDynamicEntities, spawnWave, updateCombatStep, setStance, spawnBurst
 } from './combat/combatSystem.js';
 import { syncStageVisuals, setPlayerStage, openPragungModal } from './combat/evolution.js';
+import { restorePraegungen, undoDoubleScar } from './combat/memory.js';
 import { sfx, showToast, showStageBanner, updateFcts, updateHud, renderCharCards } from './ui/hud.js';
 import { applyTraits } from './data/traits.js';
 import { ROUTES, legsType, armType } from './combat/routing.js';
@@ -188,10 +190,12 @@ function startGame() {
 // Story: dieselbe Welt ab dem letzten Ruheort, mit dem dort gespeicherten Lauf
 function enterStory(saved) {
   const { player, currentEval } = state;
-  const seed = saved.seed ?? state.runSeed, run = saved.run;
+  // Zwischenstand seit dem letzten Ruheort, falls man mittendrin aufgehört hat
+  const mid = saved.mid?.at > saved.point ? saved.mid : null, from = mid ? mid.at : saved.point;
+  const seed = saved.seed ?? state.runSeed, run = mid ? mid.run : saved.run;
   state.runSeed = seed;
   change(x => { x.seed = seed; });
-  const s = buildStory(seed, saved.point, saved);
+  const s = buildStory(seed, from, saved);
   Object.assign(s, { res: saved.res, orb: saved.orb, // Erfahrung bleibt auch nach einem Tod; ältere Stände werden übernommen
     got: saved.got || null,
     streak: saved.xpv === 2 ? saved.xp : Math.max(areasToXp(saved.xp ?? Math.max(run?.streak || 0, saved.point)), stageStreak(saved.echo || 1)), far: saved.far ?? saved.point, tattooedAt: run ? run.tattooedAt : undefined, inkCount: run ? run.inkCount || 0 : 0 });
@@ -205,24 +209,37 @@ function enterStory(saved) {
     player.maxPool = player.pool = run.maxPool;
     player.memory = { ...run.memory };
     refreshBody();
+  } else {
+    player.memory = { ...saved.memory };
+    restorePraegungen(saved.imprints);
   }
   // Die höchste erreichte Stufe geht nicht verloren
   const kept = Math.min(4, saved.echo || 1);
   if (kept > player.stage) { player.stage = kept; s.streak = Math.max(s.streak, stageStreak(kept)); }
-  state.wave = saved.point + 1;
+  state.wave = from + 1;
   syncStageVisuals();
-  if (saved.point) {
+  if (mid) {
+    player.hp = Math.max(1, Math.min(player.maxHp, mid.hp));
+    const area = areaAt(s, from - 1), near = o => Math.hypot(o[0] - area.cx, o[1] - area.cz);
+    const [x, z] = spawnSpots(area, 12).sort((a, b) => near(a) - near(b))[0] || [area.cx, area.cz];
+    Object.assign(player, { x, z, px: x, pz: z });
+    camera.position.set(x, 17, z + 11.5);
+  } else if (saved.point) {
     const camp = buildCamp(areaAt(s, saved.point - 1));
     camp.armed = false;
     Object.assign(player, { x: camp.x, z: camp.z + 2.2, px: camp.x, pz: camp.z + 2.2 });
     camera.position.set(player.x, 17, player.z + 11.5);
   }
-  // Nach einem Tod ist die Wahl aus dem Partikel-Gedächtnis neu zu treffen: ab Stufe 3 einmal, ab Stufe 4 zweimal
   // Nach einem Tod geht der Ruheort von selbst auf, zum Anpassen beim Tätowierer
   const back = saved.respawn && saved.point ? () => openRest('tattoo') : null;
   if (saved.respawn) change(x => { x.respawn = false; });
-  if (!run && player.stage >= 3) openPragungModal(false, player.stage === 4 ? () => openPragungModal(false, back) : back);
-  else back?.();
+  // Stufe 3 und 4 geben je eine Prägung. Gefragt wird nur, wenn noch eine offen ist
+  const redo = undoDoubleScar();
+  const ask = () => {
+    if (player.stage - 2 > player.mods.badges.length) openPragungModal(false, ask);
+    else { if (redo) { if (mid) saveMid(mid.at); else saveRun(); } back?.(); }
+  };
+  if (!run || redo) ask(); else back?.();
 }
 
 // ---------- Fortsetzen & Laden ----------
@@ -230,7 +247,7 @@ const saves = () => listSaves().filter(s => getCharById(s.id).id === s.id && get
 
 function describe(s) {
   const when = s.at ? new Date(s.at).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' }) : '';
-  return [`Level ${s.level}`, `✦ ${s.res}`, s.point ? `Ruheort bei Gebiet ${s.point}` : 'vor dem ersten Ruheort', when].filter(Boolean).join(' · ');
+  return [`Level ${s.level}`, `✦ ${s.res}`, s.mid?.at > s.point ? `weiter bei Gebiet ${s.mid.at + 1}` : s.point ? `Ruheort bei Gebiet ${s.point}` : 'vor dem ersten Ruheort', when].filter(Boolean).join(' · ');
 }
 
 function resume(id) {
@@ -274,7 +291,7 @@ function refreshStoryInfo() {
   document.getElementById('btnStart').textContent = !story ? 'Arena starten' : !own ? 'Charakter erstellen' : s.seed === null ? 'Welt betreten' : 'Weiterspielen';
   if (!story) return;
   box.classList.toggle('hidden', !own);
-  document.getElementById('storyInfoText').textContent = `Level ${s.level} · ✦ ${s.res} · ${s.point ? `Ruheort bei Gebiet ${s.point}` : 'noch kein Ruheort'}`;
+  document.getElementById('storyInfoText').textContent = `Level ${s.level} · ✦ ${s.res} · ${s.mid?.at > s.point ? `weiter bei Gebiet ${s.mid.at + 1}` : s.point ? `Ruheort bei Gebiet ${s.point}` : 'noch kein Ruheort'}`;
   const btn = document.getElementById('btnNewWorld');
   btn.textContent = 'Neue Welt'; btn.dataset.sure = '';
   btn.classList.toggle('hidden', s.seed === null);
@@ -297,6 +314,12 @@ function addMenuButtons() {
   book.id = 'btnBook'; book.className = 'menu-small text-emerald-300'; book.textContent = '📖 Entdeckungsbuch';
   document.getElementById('btnHowTo').parentElement.prepend(book);
   book.onclick = () => { sfx.init(); sfx.ui(); openBook(); };
+
+  const keep = document.createElement('button');
+  keep.id = 'btnVault'; keep.className = 'menu-small text-sky-300'; keep.textContent = '💾 Sichern';
+  book.after?.(keep);
+  keep.onclick = () => { sfx.init(); sfx.ui(); openVault(); };
+  initVault();
 
   const replay = document.createElement('button');
   replay.id = 'btnIntroReplay'; replay.className = 'menu-small text-sky-300'; replay.textContent = '▶ Intro ansehen';

@@ -15,10 +15,10 @@ import { helperInfo } from '../data/armMoves.js';
 import { chestInfo } from '../data/chestMoves.js';
 import { syncStageVisuals } from '../combat/evolution.js';
 import { bodyHtml } from './bodyOverview.js';
-import { showFigure, resetFigure } from './restFigure.js';
+import { showFigure, resetFigure, setFree, figureZone } from './restFigure.js';
 
 const el = id => document.getElementById(id);
-let markZone = 'head';
+let markZone = null; // freies Körperteil, für das gerade Male zur Wahl stehen
 
 let tab = 'level', savedAt = '';
 
@@ -44,6 +44,7 @@ function showTab(id) {
   ['level', 'tattoo', 'mark', 'save'].forEach(t => {
     el(`restPanel-${t}`).classList.toggle('hidden', t !== id);
     el(`restTab-${t}`).classList.toggle('bg-amber-500', t === id);
+    el(`restTab-${t}`).style.backgroundColor = t === id ? '#f59e0b' : ''; // sonst gewinnt das Grau und die Schrift ist unlesbar
     el(`restTab-${t}`).classList.toggle('text-slate-950', t === id);
   });
   // Tätowierer beginnt bei einer Stelle, an der es auch etwas zu ändern gibt
@@ -55,6 +56,7 @@ function showTab(id) {
   const words = el('restTalk');
   if (scroll && words) scroll[id === 'mark' || id === 'tattoo' ? 'append' : 'prepend']?.(words);
   placeFigure();
+  if (id === 'mark') renderMarks();
   if (id === 'tattoo') renderTattoo();
 }
 
@@ -66,10 +68,12 @@ const toBody = z => (z === 'chest' ? 'torso' : z);
 function placeFigure() {
   if (tab !== 'mark' && tab !== 'tattoo') return;
   const host = el(`restPanel-${tab}`), ink = tab === 'tattoo';
+  setFree(freeZones(getCharById(state.selectedCharId)));
   const ok = showFigure(host, zone => {
     if (ink) { if (zone) { chooseInkZone(toInk(zone)); render(); } return; }
     // Ein angetipptes freies Körperteil wählt gleich die passenden Male aus
-    if (zone && zone !== markZone && openZones(getCharById(state.selectedCharId)).includes(zone)) { markZone = zone; render(); }
+    // Die Auswahl gibt es nur oben an der Figur; darunter stehen die Male für dieses Körperteil
+    renderMarks();
   }, () => render(), ink ? 'ink' : 'rank', ink ? toBody(inkZone()) : null);
   figureOk = ok;
   if (ok || !host?.prepend) return;
@@ -165,11 +169,7 @@ function render() {
   el('restNext').textContent = [`Jedes Level: +5 Leben (jetzt +${hpBonus(s.level)})`,
     next ? `neues Mal ab Level ${next}` : '', unlock ? `${unlock.title}-Tattoo ab Level ${unlock.level}` : ''].filter(Boolean).join(' · ');
 
-  // Eine alte Tätowierung würde das neue Mal verdecken
-  const zones = openZones(ch).filter(z => !p.ink?.[z === 'torso' ? 'chest' : z]);
-  el('restMarkNone').textContent = zones.length ? '' : used >= slots
-    ? (nextSlotAt(s.level) ? `Alle Plätze belegt. Der nächste kommt mit Level ${nextSlotAt(s.level)}.` : 'Alle Plätze belegt.')
-    : 'Keine freie Körperstelle mehr.';
+  const zones = freeZones(ch);
   // Punkt am Reiter: hier gibt es gerade etwas zu tun
   const used2 = st.tattooedAt === s.point, free = Object.values(INKS).some(i => i.level <= s.level);
   const rankable = ['head', 'torso', 'rightArm', 'leftArm', 'legs'].some(z => { const i = rankInfo(z); return i?.next && !i.block; });
@@ -178,13 +178,28 @@ function render() {
   Object.keys(names).forEach(t => { el(`restTab-${t}`).textContent = todo[t] ? `${names[t]} •` : names[t]; });
   placeFigure();
   renderTattoo();
-  // Erst das Körperteil, dann das Mal
-  if (!zones.includes(markZone)) markZone = zones[0];
+  renderMarks();
+}
+
+// Eine alte Tätowierung würde das neue Mal verdecken
+const freeZones = ch => openZones(ch).filter(z => !state.player.ink?.[z === 'torso' ? 'chest' : z]);
+
+function renderMarks() {
+  const ch = getCharById(state.selectedCharId), s = save();
+  const slots = slotsFor(s.level), used = markCount(storyChar(ch).zones);
+  if (figureOk) markZone = figureZone();
+  const zones = freeZones(ch);
+  el('restMarkNone').textContent = zones.length ? (figureOk && !zones.includes(markZone) ? 'Platz für ein neues Mal: tippe oben auf ein freies Körperteil.' : '') : used >= slots
+    ? (nextSlotAt(s.level) ? `Alle Plätze belegt. Der nächste kommt mit Level ${nextSlotAt(s.level)}.` : 'Alle Plätze belegt.')
+    : 'Keine freie Körperstelle mehr.';
+  // Ohne 3D-Figur wählt man das Körperteil hier unten
+  if (!figureOk && !zones.includes(markZone)) markZone = zones[0];
+  const open = zones.includes(markZone);
   const chips = zones.map(z => `<button data-markzone="${z}" class="rounded-lg px-2 py-1.5 text-[11px] font-black text-white border ${z === markZone ? 'bg-amber-500/25 border-amber-300' : 'bg-slate-900/80 border-slate-700'}">${ZONES[z]}</button>`).join('');
   const hint = markZone === 'leftArm' && ch.gen >= 4 ? '<div class="text-[10.5px] text-amber-200">Mit einem Mal am linken Arm kostet Blocken nicht mehr 20 % weniger.</div>' : '';
   const label = (z, m, text) => (z === 'torso' && chestInfo(m, state.currentEval.t1.elem) ? `${chestInfo(m, state.currentEval.t1.elem)[0]}: ${chestInfo(m, state.currentEval.t1.elem)[1]}` : z === 'leftArm' && ch.gen >= 4 && HELPER[m] ? `${helperInfo(m, state.currentEval.t1.elem)[0]}: ${helperInfo(m, state.currentEval.t1.elem)[1]} (ab Stufe 2)` : text);
-  el('restMarks').innerHTML = !zones.length ? '' : `<div class="flex flex-wrap gap-1">${chips}</div>${hint}`
-    + NEW_MARKS[markZone].map(([m, text]) => card(`${markZone}:${m}`, `${ZONES[markZone]}: ${MARK_NAMES[m]}`, label(markZone, m, text))).join('');
+  el('restMarks').innerHTML = !open ? '' : `${figureOk ? `<div class="text-[12px] font-black text-amber-200">Neues Mal: ${ZONES[markZone]}</div>` : `<div class="flex flex-wrap gap-1">${chips}</div>`}${hint}`
+    + NEW_MARKS[markZone].map(([m, text]) => card(`${markZone}:${m}`, figureOk ? MARK_NAMES[m] : `${ZONES[markZone]}: ${MARK_NAMES[m]}`, label(markZone, m, text))).join('');
   el('restMarks').querySelectorAll('[data-markzone]').forEach(b => { b.onclick = () => { markZone = b.dataset.markzone; sfx.ui(); render(); }; });
   el('restMarks').querySelectorAll('[data-pick]').forEach(b => {
     b.onclick = () => {

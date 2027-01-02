@@ -91,6 +91,7 @@ function rankHtml() {
 function overview() {
   const list = ZONE_IDS.map((z, n) => {
     const i = rankInfo(z);
+    if (!i && free.includes(z)) return `<button data-open="${z}"><b>${NAMES[n]}</b><span style="color:#94a3b8">frei</span></button>`;
     return i ? `<button data-open="${z}"><b>${NAMES[n]} · ${i.kind === 't' ? `${i.name === 'Tattoo' ? '' : `${i.name}-`}Tattoo` : i.name}</b><span>Rang ${i.rank}${i.next && !i.block ? ` ▲ ✦ ${i.cost}` : ''}</span></button>` : '';
   }).join('');
   return list ? `Hier levelst du <b>Male und Tattoos</b> · du hast ✦ ${save().res}<div class="rf-list">${list}</div>`
@@ -180,4 +181,8 @@ export function showFigure(host, pick, bought, next = 'rank', zone = null) {
     return false;
   }
 }
+// Körperteile, an denen noch ein Mal Platz hat
+let free = [];
+export const figureZone = () => (mode === 'rank' ? focus : null);
+export const setFree = list => { free = list; };
 export const resetFigure = () => { mode = 'rank'; focus = null; cam.x = 0; cam.y = 1.25; cam.d = 4.9; angle = 0.35; };

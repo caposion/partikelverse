@@ -6,15 +6,45 @@ import { MARK_NAMES } from './universeData.js';
 export const RANK_COST = { m: [500, 1200, 2500], t: [200, 500, 1000] };
 export const RANK_BOSS = [10, 20, 30]; // Rang 1/2/3 nach dem Boss dieses Gebiets
 
-// Arme, Brust, Beine
+// Jedes Körperteil hat eigene Aufstiege, auch beim selben Zeichen:
+// Waffenarm = Angriff nach vorn, Helferarm = Kontrolle, Brust = Antwort auf Treffer, Beine = Absprung und Landung
 export const BODY_RANKS = {
-  riss: ['Stoß reicht weiter', 'bricht Deckungen und Blocks auf', 'Nachbeben: der Stoß kommt ein zweites Mal'],
-  lichtenberg: ['springt auf einen Gegner mehr', 'Getroffene stocken kurz', 'Gewitter: stirbt ein Getroffener, springt die Kette weiter'],
-  spiral: ['Sog greift weiter', 'Herangezogene werden langsam', 'Mahlstrom: der Wirbel fängt Geschosse und schleudert sie zurück'],
-  ring: ['Welle reicht weiter', 'Welle hinterlässt eine Spur deines Elements', 'Echo: die Welle läuft zurück und trifft erneut'],
-  wabe: ['kurzer Schutz nach dem Einsatz', 'der Schutz fängt Geschosse im Rücken ab', 'Bienenstock: endet der Schutz, platzt er als Stoß'],
-  leit: ['die Leitung erfasst einen Gegner weiter weg', 'erfasst ein zweites Ziel', 'Kurzschluss: deine Konstrukte entladen sich'],
-  impuls: ['betäubt länger', 'betäubt auch Nebenstehende', 'Herzschlag: Betäubungen geben Partikel zurück']
+  rightArm: {
+    riss: ['ein Riss läuft geradeaus und trifft alles auf seiner Linie', 'er bricht Deckungen und Blocks auf', 'Spaltung: der Riss teilt sich in drei'],
+    lichtenberg: ['der Getroffene lädt sich auf und entlädt sich kurz darauf', 'die Entladung trifft auch Nebenstehende', 'Gewitterspitze: er entlädt sich dreimal'],
+    spiral: ['Bohrer: zwei Nachtreffer', 'der Bohrer trifft auch, wer dahinter steht', 'Durchschlag: zuletzt schleudert er alle davon'],
+    ring: ['Druckwelle nach vorn', 'sie drängt Gegner zurück', 'Doppelschlag: eine zweite, größere Welle'],
+    wabe: ['unter dem Getroffenen wächst eine Stachelwabe', 'sie hält Gegner fest', 'Wabenfeld: drei Waben auf einmal'],
+    leit: ['verbindet den Getroffenen mit dem nächsten Gegner', 'die Leitung zieht beide zusammen', 'Stromkreis: sie entlädt sich noch einmal'],
+    impuls: ['betäubt länger', 'Rückschlag: dein nächster Schlag kommt sofort', 'Herzschlag: jeder Getroffene gibt Partikel zurück']
+  },
+  leftArm: {
+    riss: ['stößt alle ringsum von dir weg', 'Weggestoßene stocken kurz', 'Kluft: vor dir bleibt ein Graben, der bremst'],
+    lichtenberg: ['hinterlässt vor dir ein Blitzfeld', 'das Feld bremst', 'Käfig: am Ende lähmt es alle darin'],
+    spiral: ['reißt den entferntesten Gegner heran', 'reißt zwei heran', 'Herangerissene sind kurz betäubt'],
+    ring: ['ein Schallring um dich schluckt Geschosse', 'er hält doppelt so lange', 'Widerhall: er wirft sie zurück'],
+    wabe: ['kurzer Schutz nach dem Einsatz', 'der Schutz fängt Geschosse im Rücken ab', 'Vorrat: endet der Schutz, bekommst du Partikel'],
+    leit: ['deine Konstrukte schießen auf den nächsten Gegner', 'jedes trifft zwei Gegner', 'Rückruf: lose Partikel kommen sofort zu dir'],
+    impuls: ['Gegner ringsum zögern mit dem Angriff', 'sie werden auch langsamer', 'Stillstand: wer nah steht, ist betäubt']
+  },
+  torso: {
+    riss: ['Stoß reicht weiter', 'bricht Deckungen und Blocks auf', 'Nachbeben: der Stoß kommt ein zweites Mal'],
+    lichtenberg: ['springt auf einen Gegner mehr', 'Getroffene stocken kurz', 'Gewitter: stirbt ein Getroffener, springt die Kette weiter'],
+    spiral: ['Sog greift weiter', 'Herangezogene werden langsam', 'Mahlstrom: der Wirbel fängt Geschosse und schleudert sie zurück'],
+    ring: ['Welle reicht weiter', 'Welle hinterlässt eine Spur deines Elements', 'Echo: die Welle läuft zurück und trifft erneut'],
+    wabe: ['kurzer Schutz nach dem Einsatz', 'der Schutz fängt Geschosse im Rücken ab', 'Bienenstock: endet der Schutz, platzt er als Stoß'],
+    leit: ['die Leitung erfasst einen Gegner weiter weg', 'erfasst ein zweites Ziel', 'Kurzschluss: deine Konstrukte entladen sich'],
+    impuls: ['betäubt länger', 'betäubt auch Nebenstehende', 'Herzschlag: Betäubungen geben Partikel zurück']
+  },
+  legs: {
+    riss: ['am Absprung bricht der Boden auf', 'bei der Landung noch einmal', 'Spalte: auch der Weg dazwischen reißt auf'],
+    lichtenberg: ['eine Blitzspur trifft alle auf deinem Weg', 'du läufst danach kurz schneller', 'Kettensprung: der nächste Ausweichschritt ist schneller bereit'],
+    spiral: ['am Absprung bleibt ein Sog, der Gegner festhält', 'Herangezogene werden langsam', 'der Sog schluckt auch Geschosse'],
+    ring: ['die Landung hinterlässt ein Feld deines Elements', 'das Feld ist größer', 'es platzt am Ende'],
+    wabe: ['kurzer Schutz bei der Landung', 'der Schutz fängt Geschosse im Rücken ab', 'Köder: am Absprung platzt eine Wabe'],
+    leit: ['lose Partikel kommen bei der Landung zu dir', 'du läufst danach kurz schneller', 'Erdung: die Landung entlädt sich auf zwei Gegner'],
+    impuls: ['wer bei der Landung nah steht, stockt', 'du läufst danach kurz schneller', 'Herzschlag: jeder davon gibt Partikel zurück']
+  }
 };
 export const HEAD_RANKS = {
   riss: ['erkennt Brüchiges weiter weg', 'zeigt angeschlagene Gegner', 'zerschlagene Deckung splittert auf Gegner'],
@@ -78,7 +108,7 @@ export function rankInfo(zone) {
   const at = signAt(zone);
   if (!at || state.gameMode !== 'story') return null;
   const organ = at.sign === 'auge' ? EYE_RANKS : at.sign === 'herz' ? HEART_RANKS : null;
-  const texts = organ ? organ[state.currentEval?.t1.elem] : (zone === 'head' ? HEAD_RANKS : BODY_RANKS)[at.sign];
+  const texts = organ ? organ[state.currentEval?.t1.elem] : (zone === 'head' ? HEAD_RANKS : BODY_RANKS[zone])?.[at.sign];
   if (!texts) return null;
   const s = save(), rank = s.ranks?.[at.key] || 0, next = rank + 1;
   const info = { ...at, rank, texts, name: organ ? (at.sign === 'auge' ? 'Auge' : 'Herz') : at.kind === 't' ? 'Tattoo' : MARK_NAMES[at.sign] };

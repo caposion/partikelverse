@@ -1,3 +1,4 @@
+import { strikeAt } from '../world/animator.js';
 import { pfLine, pfRing } from './particleFx.js';
 import { wanted } from '../quality.js';
 import { MARK_NAMES } from '../data/universeData.js';
@@ -7,7 +8,7 @@ import { syncMarks } from './marks.js';
 import { moveFor } from '../data/moves.js';
 import { clampInside, outside } from '../world/bounds.js';
 import { updateStory, spawnSpots, stageAt, gainXp, areaAt, nextDirName, isBossArea, record, packXp } from '../world/story.js';
-import { save, change, die, killValue, killXp, saveRun, wakeMarks } from '../progress.js';
+import { save, change, die, killValue, killXp, saveRun, saveMid, wakeMarks } from '../progress.js';
 import { areaStory, twistStory, gateStory, kalStory, endStory, noteStory, hideStory, clearSmallStory } from '../ui/storyUi.js';
 import { bossName, bossKind, deepRule, placeOf } from '../data/storyData.js';
 import { learnArea, markHabits, learned, adaptPack, describe, DEEP_FROM } from './adapt.js';
@@ -36,6 +37,7 @@ import { buildCharacterMesh, addBlob } from '../world/characterMesh.js';
 import { buildEnemyBody, enemyKind } from '../world/enemyBody.js';
 import { buildBoss } from '../world/bossBody.js';
 import { armRaid, updateRaid } from './raid.js';
+import { planSquad, updateSquad } from './squad.js';
 import { sfx, spawnFct, flashActionEl, showEndScreen } from '../ui/hud.js';
 import { note } from './memory.js';
 import { resetSenses, updateSenses, blockHit, afterHit, afterBlock, surviveDeath, onParried, onDodged, onHeavy, onKill, enemyTime } from './senses.js';
@@ -135,7 +137,7 @@ export function resetDynamicEntities() {
   clearGroup(dynamicGroup);
   state.projectiles = []; state.constructs = []; state.clouds = []; state.fusion = null; state.player.symCd = 0;
   state.followUps = [];
-  state.particles = []; state.enemies = []; state.decals = []; state.arcLines = []; state.motes = [];
+  state.squad = null; state.particles = []; state.enemies = []; state.decals = []; state.arcLines = []; state.motes = [];
   state.player.pool = state.player.maxPool;
   state.tetherLines.forEach(l => { scene.remove(l); l.geometry.dispose(); }); state.tetherLines = [];
   state.story = null;
@@ -311,9 +313,10 @@ function spawnPack(area, basePack) {
     const en = createEnemy(type, x, z, false, Math.round(type === 'boss' ? hp : hp * pack.hpScale), small, nachhall ? nachhallModel : type === 'boss' && spec ? spec.look : null);
     en.dmg *= pack.dmgScale;
     // Erfahrung geben nur die Gegner des Gebiets, nicht herbeigerufene. Ein Boss ohne Begleiter zählt für sie mit.
+    en.shift = (type === 'breaker' && !small && n > 10) || (type === 'fluid' && n > 20);
     en.xp = spec?.solo ? packXp(n) : killXp(en);
     // Beim Betreten erst orientieren: die ersten Angriffe kommen mit etwas Abstand
-    en.atkTimer = 3 + Math.random() * 2.5;
+    en.atkTimer = (pack.boss ? 3 : 1.2) + Math.random() * (pack.boss ? 2.5 : 1.5);
     if (type === 'boss' && kind === 5) makeWarden(en);
     if (nachhall) makeNachhall(en);
     if (type === 'boss' && spec) {
@@ -328,6 +331,7 @@ function spawnPack(area, basePack) {
   });
   if (state.learned && describe(state.learned)) setTimeout(() => showToast(describe(state.learned || {})), 2600);
   if (n === 1) showToast('Das Zeichen zeigt die Schwäche: ◆ Kern · ● Balance · ◯ Überzug');
+  if (!pack.boss) planSquad(n); // Bosskämpfe behalten ihren eigenen Ablauf
   armRaid(n);
   areaStory(n, !!pack.boss, state.enemies.length);
 }
@@ -385,7 +389,7 @@ function storyCleared(n) {
   // Tiefe Zonen: jeder Boss gibt das nächste Sammelteil
   const found = boss && n >= DEEP_FROM ? unlockDeep() : null;
   if (found) setTimeout(() => showToast(`Sammelteil aus der Tiefe: ${TROPHIES[found].name}`), 5200);
-  if (boss) saveRun();
+  if (boss) saveRun(); else s.midAt = n; // erst sichern, wenn eine offene Auswahl getroffen ist
 }
 
 function awakenMark(zone) {
@@ -477,13 +481,16 @@ export function damageEnemy(en, dmg, kind = 'normal', kbX = 0, kbZ = 0, isBonus 
     const m = weakMult(en, player.stance);
     finalDmg *= m;
     if (m < 1) {
-      bonus = false; label = 'SCHWACH';
+      bonus = false; label = m <= 0.2 ? 'PRALLT AB' : 'SCHWACH';
+      // Immer weiter mit der falschen Haltung draufhauen: er durchschaut dich und schlägt sofort zurück
+      if (en.wrongSwing !== player.swingId) { en.wrongSwing = player.swingId; en.wrong = (en.wrong || 0) + 1; }
+      if (en.wrong >= 4 && en.ai === 'position' && !en.ctl && en.type !== 'boss') { en.wrong = 0; en.ai = 'engage'; en.t = 2; en.atkTimer = 0; spawnFct('DURCHSCHAUT!', en.x, 3.5, en.z, '#fda4af', 14); }
       if (!(en.hintT > 0)) {
         en.hintT = 2.5;
         const w = en.type === 'ghost' ? 2 : weaknessOf(en);
         spawnFct(`${STANCE_NAMES[w]} hilft!`, en.x, 3.2, en.z, STANCE_CSS[w], 15);
       }
-    } else rewardStance(en);
+    } else { en.wrong = 0; rewardStance(en); }
   }
 
   en.hp -= finalDmg;
@@ -730,7 +737,7 @@ export function spend(amount, x = state.player.x, z = state.player.z) {
   const cost = particleCost(amount);
   if (player.pool < cost * 0.75) return 0;
   const used = Math.min(cost, player.pool);
-  player.pool -= used; player.poolDelay = 0.8; player.useX = x; player.useZ = z;
+  player.pool -= used; player.poolDelay = 0.8; player.useX = x; player.useZ = z; player.dropHere = false;
   return used;
 }
 
@@ -869,7 +876,9 @@ export function doLmbAttack(heavy = false) {
   const weakFallback = !paid;
   if (weakFallback) noParticles();
   player.attackCd = (heavy ? 0.75 : finisher ? 0.65 : 0.4) * move.cd;
-  player.swingMax = (heavy ? 0.6 : 0.42) * Math.min(1.35, move.cd); player.swingAnim = move.anim; player.swing = player.swingMax; player.swingHeavy = heavy;
+  player.swingMax = (heavy ? 0.6 : 0.42) * Math.min(1.35, move.cd); player.swingAnim = move.anim; player.swingHeavy = heavy; player.cast = 0;
+  // Die Waffe ist nach rund 0,09 s am Ziel, zugleich mit Treffer und Partikeln; ausgeholt ist beim Halten ja schon
+  player.swing = player.swingMax * (1 - Math.max(0, strikeAt(move.anim, heavy) - 0.09 / player.swingMax));
   player.swingDir = -(player.swingDir || 1);
   sfx.swing(heavy);
   flashActionEl('actLmb');
@@ -900,7 +909,7 @@ export function doLmbAttack(heavy = false) {
   const gen2 = currentEval.raw.gen >= 2, coatHex = gen2 ? currentEval.colorHex : currentEval.accentHex;
   const hue = pure ? 0xdbe3ee : coated ? coatHex : currentEval.colorHex;
   if (beam) drawBeam(beamLen, hue);
-  else {
+  else state.followUps.push({ t: 0.05, run: () => {
     weaponTrail(move.trail, player.x, player.z, player.angle, baseRange, hue, player.swingDir, move.radius);
     if (player.stance === 1) elementAttack(elem, player.x, player.z, player.angle, baseRange * 0.75, hue);
     if (coated) {
@@ -908,7 +917,7 @@ export function doLmbAttack(heavy = false) {
       weaponTrail(move.trail, player.x, player.z, player.angle, baseRange * 0.7, currentEval.colorHex, -player.swingDir, move.radius);
       [-0.55, 0.55].forEach(off => elementAttack(elem, player.x, player.z, player.angle + off, baseRange, hue));
     }
-  }
+  } });
   if (heavy && tier === 'low' && !pure) spawnVeil(player.x + dirX * 2.6, player.z + dirZ * 2.6);
   if (coated) spawnDecal(player.x + dirX * 2.4, player.z + dirZ * 2.4, 1.3, coatHex, 1.2);
 
@@ -1205,7 +1214,7 @@ export function doRmbConstruct() {
   const price = particleCost(20 * player.mods.constructCost);
   if (player.pool < price) { noParticles(); return; }
   const bound = spend(20 * player.mods.constructCost);
-  player.rmbCd = 0.42; player.aimLock = 0.45; flashActionEl('actRmb'); note('construct');
+  player.rmbCd = 0.42; player.aimLock = 0.45; player.cast = player.castMax = 0.5; player.castPull = false; flashActionEl('actRmb'); note('construct');
   const before = new Set(state.constructs);
   const dirX = Math.sin(player.angle), dirZ = Math.cos(player.angle);
 
@@ -1256,7 +1265,7 @@ export function doRecycle() {
   const active = !constructsOn() ? [] : state.constructs.filter(c => !c.returning);
   const loose = recallMotes();
   if (active.length === 0 && !loose) return;
-  sfx.init(); sfx.snap(); flashActionEl('actRec');
+  sfx.init(); sfx.snap(); flashActionEl('actRec'); player.cast = player.castMax = 0.55; player.castPull = true;
   if (active.length) { player.stats.recycles++; note('recycle'); }
   active.forEach(c => { c.returning = true; c.stuck = false; });
   spawnFct('RECYCLING!', player.x, 2.5, player.z, '#38bdf8', 13);
@@ -1498,7 +1507,7 @@ export function updateCombatStep(dt) {
     const part = player.pulling ? Math.min(1, player.dashTimer / dt) : 1;
     player.dashTimer -= dt; player.vx = player.dashVx * part; player.vz = player.dashVz * part;
   } else if (Math.hypot(mx, mz) > 0.08) {
-    const l = Math.hypot(mx, mz), sp = currentEval.speed * (player.stance === 0 ? 0.92 : 1.0) * (player.blocking ? 0.4 : state.chargeStart || (state.fusion && state.fusion.phase === 'fuse') ? 0.6 : 1)
+    const l = Math.hypot(mx, mz), sp = currentEval.speed * (player.hasteT > 0 ? 1.3 : 1) * (player.stance === 0 ? 0.92 : 1.0) * (player.blocking ? 0.4 : state.chargeStart || (state.fusion && state.fusion.phase === 'fuse') ? 0.6 : 1)
       * (legsType() === 'water' && state.covers.some(cv => !cv.alive && Math.abs(player.x - cv.x) < cv.w / 2 + 0.7 && Math.abs(player.z - cv.z) < cv.d / 2 + 0.7) ? 0.6 : 1)
       ;
     player.vx = (mx / l) * sp; player.vz = (mz / l) * sp;
@@ -1510,7 +1519,7 @@ export function updateCombatStep(dt) {
   }
 
   // Zustand an die Animation der Figur weitergeben
-  player.swing = Math.max(0, (player.swing || 0) - dt);
+  player.swing = Math.max(0, (player.swing || 0) - dt); player.cast = Math.max(0, (player.cast || 0) - dt); player.hasteT = Math.max(0, (player.hasteT || 0) - dt);
   const fusing = state.fusion && state.fusion.phase === 'fuse';
   const moveSpeed = Math.hypot(player.vx, player.vz);
   const turned = player.angle - (player.lastAngle ?? player.angle); player.lastAngle = player.angle;
@@ -1519,7 +1528,8 @@ export function updateCombatStep(dt) {
     back: moveSpeed > 0.5 && (player.vx * Math.sin(player.angle) + player.vz * Math.cos(player.angle)) / moveSpeed < -0.35,
     speed: player.dashTimer > 0 || player.glideT > 0 ? 0 : Math.hypot(player.vx, player.vz),
     swing: player.swing > 0 ? 1 - player.swing / player.swingMax : -1, dir: player.swingDir || 1, heavy: !!player.swingHeavy, anim: player.swingAnim,
-    charge: fusing ? state.fusion.k : state.chargeStart ? charge : 0, block: player.blocking, dash: player.dashTimer > 0.02, stun: player.stunTimer > 0,
+    cast: player.cast > 0 ? 1 - player.cast / player.castMax : -1, pull: !!player.castPull,
+    charge: state.chargeStart ? charge : 0, block: player.blocking, dash: player.dashTimer > 0.02, stun: player.stunTimer > 0,
     glide: player.glideT > 0 ? Math.min(1, (player.glideMax - player.glideT) / 0.22, player.glideT / 0.3) : 0, hover: player.glideKind === 'hover'
   });
   player.model.bootMat.opacity += (0.28 - player.model.bootMat.opacity) * Math.min(1, dt * 6);
@@ -1654,6 +1664,7 @@ export function updateCombatStep(dt) {
   updateFormations(dt, currentEval);
   updateSymbiose(dt, symApi());
   if (state.gameMode === 'story') {
+    if (state.story?.midAt) { saveMid(state.story.midAt); state.story.midAt = 0; }
     updateRaid(dt, createEnemy);
     updateStory(dt, { spawnPack, cleared: storyCleared, gate: gateStory, route: (acts, turns) => change(x => { x.acts = acts; x.turns = turns; }) });
     if (state.story) updateFragments(dt, { pickup: (f, n, bonus) => { sfx.pickup(); spawnFct(`✦ +${bonus}`, player.x, 2.9, player.z, '#fde68a', 18); showToast(`✦ Fragment ${n}/12 gesichert: „${f.title}“`); } });
@@ -1691,6 +1702,7 @@ export function updateCombatStep(dt) {
   });
 
   // Enemies
+  updateSquad(dt);
   state.enemies.forEach(en => {
     en.hpBar.scale.x = Math.max(0.01, en.hp / en.maxHp);
     en.hpBarBg.lookAt(camera.position);

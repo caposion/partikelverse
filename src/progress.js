@@ -169,16 +169,20 @@ export function inkBlock(ch, zone) {
 export const inkCost = count => Math.round(60 * 1.5 ** count / 5) * 5;
 
 // ---------- Lauf-Stand am Ruheort ----------
-export function saveRun() {
+function runState(s) {
   const p = state.player, st = state.story;
-  if (!st) return;
-  change(s => {
-    s.run = {
-      stage: p.stage, streak: st.streak, mods: JSON.parse(JSON.stringify(p.mods)), runMarks: { ...p.runMarks }, ink: { ...p.ink },
-      maxPool: p.maxPool, hpExtra: p.maxHp - state.currentEval.hp - hpBonus(s.level),
-      tattooedAt: st.tattooedAt, inkCount: st.inkCount || 0, memory: { ...p.memory }
-    };
-  });
+  return {
+    stage: p.stage, streak: st.streak, mods: JSON.parse(JSON.stringify(p.mods)), runMarks: { ...p.runMarks }, ink: { ...p.ink },
+    maxPool: p.maxPool, hpExtra: p.maxHp - state.currentEval.hp - hpBonus(s.level),
+    tattooedAt: st.tattooedAt, inkCount: st.inkCount || 0, memory: { ...p.memory }
+  };
+}
+export function saveRun() {
+  if (state.story) change(s => { s.run = runState(s); s.mid = null; });
+}
+// Zwischenstand nach jedem Gebiet, damit man jederzeit aufhören kann. Ein Tod löscht ihn: dann geht es am Ruheort weiter
+export function saveMid(at) {
+  if (state.story) change(s => { s.mid = { at, hp: state.player.hp, run: runState(s) }; s.res = state.story.res; });
 }
 
 // Tod: Die Stufe bleibt (echo = höchste erreichte Stufe), Tätowierungen sind weg, die Resonanz bleibt liegen (eine Chance)
@@ -194,7 +198,9 @@ export function die() {
     // Beim Wiedereinstieg öffnet der Ruheort; waren Tattoos dran, ist das erste neue frei (die Resonanz liegt ja noch draußen)
     s.respawn = true; s.freeInk = s.freeInk || inked;
     if (state.story) Object.assign(s, { xp: state.story.streak, xpv: 2, got: state.story.got }); // Erfahrung geht nie verloren
-    s.res = 0; s.run = null; s.newMarks = {}; s.echo = Math.max(s.echo, p.stage);
+    // Prägungen und Spielstil gehören zum Körper und überstehen den Tod
+    s.imprints = [...(p.mods?.badges || [])]; s.memory = { ...p.memory };
+    s.res = 0; s.run = s.mid = null; s.newMarks = {}; s.echo = Math.max(s.echo, p.stage);
   });
 }
 

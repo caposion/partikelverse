@@ -25,8 +25,8 @@ export function noteHurt(dmg, source) {
 // Name des Verursachers und was gegen ihn hilft
 const FOES = {
   small: ['der Schwarm', 'ÜBERZUG trifft ihn voll und schlägt weit um sich.'],
-  breaker: ['ein Panzer', 'KERN trifft ihn voll. Ein schwerer Schlag bricht seine Deckung, von hinten geht es auch.'],
-  fluid: ['ein Schütze', 'BALANCE trifft ihn voll. Geh hinter Deckungen oder unterbrich ihn beim Zielen.'],
+  breaker: ['ein Panzer', 'KERN trifft ihn voll, später wechselt er bei halbem Leben auf BALANCE. Ein schwerer Schlag bricht seine Deckung, von hinten geht es auch.'],
+  fluid: ['ein Schütze', 'BALANCE trifft ihn voll, später wechselt er bei halbem Leben auf ÜBERZUG. Geh hinter Deckungen oder unterbrich ihn beim Zielen.'],
   ghost: ['ein Geist', 'ÜBERZUG trifft ihn voll. Weiche quer zu seinen drei Geschossen aus.'],
   boss: ['der Boss', 'Warte seinen Angriff ab und schlag zu, während er sich erholt.'],
   nachhall: ['Kals Nachhall', 'Nur der Echte zieht eine Stromspur. Triff ihn, bevor er zustößt.'],

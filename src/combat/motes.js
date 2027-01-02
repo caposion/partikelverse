@@ -33,8 +33,9 @@ function drop(total, x, z) {
       || ((amount < 2 || state.motes.length >= LIMIT) && loose.length
         ? loose.reduce((a, b) => (Math.hypot(a.tx - tx, a.tz - tz) < Math.hypot(b.tx - tx, b.tz - tz) ? a : b)) : null);
     if (near) { near.amount += amount; continue; }
-    const sx = p.x + Math.sin(p.angle) * 0.8, sz = p.z + Math.cos(p.angle) * 0.8;
-    spawnMote(amount, sx, sz, tx, tz, 0.3 + Math.random() * 0.2, 0.7);
+    // Nach der Fusion fallen sie dort herab, wo sie endet, statt noch einmal von dir loszufliegen
+    const sx = p.dropHere ? x + (tx - x) * 0.3 : p.x + Math.sin(p.angle) * 0.8, sz = p.dropHere ? z + (tz - z) * 0.3 : p.z + Math.cos(p.angle) * 0.8;
+    spawnMote(amount, sx, sz, tx, tz, 0.3 + Math.random() * 0.2, p.dropHere ? 0.3 : 0.7);
   }
 }
 

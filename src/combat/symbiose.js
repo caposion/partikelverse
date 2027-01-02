@@ -25,6 +25,7 @@ export function doSymbiose(api) {
   if (player.pool < api.particleCost(SYM_COST)) { api.noParticles(); return; }
   sfx.init(); sfx.levelUp(); flashActionEl('actSym');
   const bound = api.spend(SYM_COST);
+  player.cast = player.castMax = FUSE + 0.4; player.castPull = false;
   player.symCd = COOLDOWN; player.aimLock = FUSE + 0.2; player.blocking = false;
 
   // Zweite Talentform in der Zweitfarbe, die erste behält ihre Farbe
@@ -137,9 +138,21 @@ function finish(f, x, z, api) {
   if (elems.includes('bio')) player.hp = Math.min(player.maxHp, player.hp + 25);
   if (elems.includes('smoke')) api.smoke(x, z);
   if (elems.includes('electric') || elems.includes('water')) state.puddles.forEach(pd => { if (Math.hypot(pd.x - x, pd.z - z) < RADIUS) api.puddle(pd); });
-  player.useX = x; player.useZ = z;
-  dynamicGroup.remove(f.group);
+  player.useX = x; player.useZ = z; player.dropHere = true;
+  if (f.phase === 'wave') crumble(f);
+  else dynamicGroup.remove(f.group);
   state.fusion = null;
+}
+
+// Die Flutwand verschwindet nicht auf einen Schlag: sie sinkt in sich zusammen, ihre Partikel rieseln herab
+function crumble(f) {
+  const parts = f.group.children.map(m => ({ m, y: m.position.y, h: m.scale.y, o: m.material?.opacity ?? 1, bit: f.bits.includes(m), d: Math.random() * 0.3 }));
+  addEffect(f.group, 0.6, k => parts.forEach(({ m, y, h, o, bit, d }) => {
+    const u = Math.max(0, Math.min(1, (k - d) / 0.7));
+    if (bit) m.position.y = y + (-f.y + 0.15 - y) * u * u; // bis knapp über den Boden
+    else { m.scale.y = Math.max(0.02, h * (1 - u)); m.position.y = y + (-f.y - y) * u; }
+    if (m.material) m.material.opacity = o * (bit ? 1 - Math.max(0, u - 0.7) * 3 : 1 - u);
+  }), false);
 }
 
 // Geist: Sternennetz. Alle Gegner in Reichweite werden verbunden.
@@ -248,7 +261,7 @@ function explode(f, api) {
   state.shakeIntensity = Math.max(state.shakeIntensity, 0.8); state.hitstopTimer = 0.08;
   sfx.down();
   // Die verbrauchten Partikel fallen am Einschlag aufs Feld
-  player.useX = f.x; player.useZ = f.z;
+  player.useX = f.x; player.useZ = f.z; player.dropHere = true;
   dynamicGroup.remove(f.group);
   state.fusion = null;
 }

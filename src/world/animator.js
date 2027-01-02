@@ -65,10 +65,16 @@ const swingKeys = s => {
   if (!own) return s.heavy ? HEAVY : light(s.dir);
   return s.heavy ? own(s.dir).map(([t, v]) => [t, v.map((x, i) => (i === 4 || i === 5 ? x * 1.35 : x))]) : own(s.dir);
 };
+// Wann im Schlag (0..1) die Waffe trifft; danach richten sich Partikel und Ausholen
+export const strikeAt = (anim, heavy) => swingKeys({ anim, heavy, dir: 1 })[2][0];
+// Partikel formen: Hände vor der Brust zusammen, dann nach vorn drücken. pull = zurückrufen: erst strecken, dann heranziehen
+// Werte: [Arm vor, Arm zur Mitte, Ellbogen, Oberkörper]
+const CAST = [[0, [0, 0, -0.5, 0]], [0.3, [-0.95, 0.6, -1.95, -0.1]], [0.52, [-1.5, 0.12, -0.12, 0.24]], [0.74, [-1.42, 0.14, -0.2, 0.2]], [1, [0, 0, -0.5, 0]]];
+const PULL = [[0, [0, 0, -0.5, 0]], [0.25, [-1.5, 0.05, -0.1, 0.18]], [0.6, [-0.6, 0.45, -2.0, -0.16]], [0.78, [-0.55, 0.45, -1.9, -0.12]], [1, [0, 0, -0.5, 0]]];
 // Beim Zielen: Waffe auf Hüfthöhe zurückgenommen, freie Hand unten vorn
 const AIM = [0.35, 0.3, -0.42, -1.2, 0.28, 0.04, -0.3];
 
-/* s: { speed, turn (Drehung je Sekunde), swing (0..1, sonst -1), dir, heavy, charge 0..1, block, glide 0..1, hover, back, dash, stun, time } */
+/* s: { speed, turn (Drehung je Sekunde), swing (0..1, sonst -1), dir, heavy, charge 0..1, block, cast (0..1, sonst -1), pull, glide 0..1, hover, back, dash, stun, time } */
 export function targetPose(s, mem, dt) {
   const q = restPose(), t = s.time;
   // Tempo weich nachführen; r blendet vom Gehen ins Rennen
@@ -125,6 +131,12 @@ export function targetPose(s, mem, dt) {
     const lunge = Math.sin(clamp(s.swing) * Math.PI);
     q.legR[0] -= 0.45 * lunge * (1 - w); q.legL[0] += 0.35 * lunge * (1 - w);
     q.kneeR[0] += 0.55 * lunge; q.hips[3] -= (s.heavy ? 0.14 : 0.07) * lunge;
+  }
+  if (s.cast >= 0 && !(s.swing >= 0)) {
+    const v = track(s.pull ? PULL : CAST, s.cast), on = Math.min(1, s.cast * 8, (1 - s.cast) * 5), set = (k, to) => { q[k] = q[k].map((x, i) => x + (to[i] - x) * on); };
+    set('armR', [v[0], -v[1], -0.12]); set('armL', [v[0], v[1], 0.12]); set('foreR', [v[2], 0, 0]); set('foreL', [v[2], 0, 0]);
+    q.spine[0] += v[3] * on; q.hips[3] -= 0.06 * on; q.kneeR[0] += 0.25 * on * (1 - w); q.kneeL[0] += 0.25 * on * (1 - w);
+    q.legR[0] -= 0.25 * on * (1 - w); q.legL[0] += 0.15 * on * (1 - w);
   }
   if (s.dash) { q.spine[0] = 0.5; q.head[0] = -0.35; q.armL[0] = 0.45; q.legR[0] = -0.85; q.legL[0] = 0.7; q.kneeR[0] = 0.6; q.kneeL[0] = 1.0; }
   if (s.stun) { q.spine[0] = -0.22; q.head[0] = 0.3; q.head[2] = Math.sin(t * 9) * 0.18; q.armR = [0.1, 0, -0.55]; q.armL = [0.1, 0, 0.55]; q.kneeR[0] = q.kneeL[0] = 0.45; }

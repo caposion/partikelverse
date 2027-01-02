@@ -4,12 +4,9 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Partikelverse</title>
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Bangers&family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
+  <script src="./vendor/three.min.js"></script>
   <link rel="stylesheet" href="./style.css" />
+  <link rel="stylesheet" href="./vendor/ui.css" />
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png" />
   <link rel="apple-touch-icon" sizes="192x192" href="./icon-192.png" />
@@ -39,7 +36,7 @@
   <div id="loadError" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-slate-950 p-6">
     <div class="glass-strong rounded-2xl p-6 max-w-md text-center">
       <h2 class="text-xl font-black text-rose-400 mb-2">Three.js konnte nicht geladen werden</h2>
-      <p class="text-sm text-slate-300">Bitte prüfe deine Internetverbindung (cdnjs) oder starte über den Live-Server.</p>
+      <p class="text-sm text-slate-300">Bitte prüfe, ob der Ordner „vendor“ vollständig hochgeladen ist.</p>
     </div>
   </div>
 
